@@ -1,8 +1,8 @@
-//! Mensagens trocadas entre os computadores e o canal criptografado (Noise XX) que as leva.
+//! Peer messages and the Noise XX transport that carries them.
 //!
-//! Quadro decifrado: [tipo, continua, dados...]. tipo 1 = mensagem JSON, 2 = bytes crus
-//! (pedaços de arquivo). Mensagens maiores que um quadro Noise (65535 bytes) vão em
-//! fragmentos; a mensagem remontada tem no máximo 8 MiB.
+//! Decrypted frames contain a kind byte, a continuation flag, and a payload.
+//! A Noise frame holds at most 65,535 bytes. Fragmented messages are limited to 8 MiB
+//! after reassembly.
 
 use crate::config::Edge;
 use crossbeam_channel::{bounded, select_biased, Receiver, Sender};
@@ -20,7 +20,7 @@ pub const FRAGMENT_DATA: usize = NOISE_MAX - TAG_LEN - 2;
 pub const MESSAGE_MAX: usize = 0x80_0000; // 8 MiB
 pub const KIND_MSG: u8 = 1;
 pub const KIND_RAW: u8 = 2;
-/// Som: PCM s16le, 48 kHz, estéreo, em pedaços de 20 ms.
+/// Audio uses 48 kHz stereo s16le PCM in 20 ms chunks.
 pub const KIND_AUDIO: u8 = 3;
 const KIND_BULK_MSG: u8 = 4;
 
@@ -47,7 +47,7 @@ pub enum Msg {
         ready: bool,
     },
     InputRejected,
-    /// O ponteiro entrou nesta tela (x, y em fração 0..1 da tela de quem recebe).
+    /// The pointer entered the receiver’s screen at normalized coordinates in 0..1.
     Enter {
         x: f32,
         y: f32,
@@ -77,7 +77,7 @@ pub enum Msg {
         h: u32,
         png: String,
     },
-    /// `name` pode ter pastas ("fotos/a.jpg") quando vem da área de transferência (`clip`).
+    /// `name` may contain directories ("photos/a.jpg") for clipboard transfers (`clip`).
     FileStart {
         name: String,
         size: u64,
@@ -95,7 +95,7 @@ pub enum Msg {
         #[serde(default)]
         clip: bool,
     },
-    /// Arquivos copiados: chegam numa pasta temporária e ficam prontos para colar.
+    /// Copied files are staged in a temporary directory for pasting.
     ClipFilesStart {
         batch: u64,
         roots: Vec<String>,
@@ -106,13 +106,13 @@ pub enum Msg {
     ClipFilesEnd {
         batch: u64,
     },
-    /// Quem mandou ficou deste lado da tela de quem recebe.
+    /// The sender is on this side of the receiver’s screen.
     Arrange {
         side: Edge,
         offset: f32,
         revision: u64,
     },
-    /// Quem manda quer (ou não quer mais) tocar o som dos outros.
+    /// The sender requests or stops receiving audio.
     AudioListen {
         on: bool,
     },
@@ -157,7 +157,7 @@ pub struct Handshaken {
     pub hash: Vec<u8>,
 }
 
-/// Faz o handshake Noise XX. Quem liga é o iniciador.
+/// Perform a Noise XX handshake. The caller that dialed is the initiator.
 pub fn handshake(
     mut stream: TcpStream,
     private_key: &[u8],
@@ -197,7 +197,7 @@ pub fn handshake(
     let remote_key = hs
         .get_remote_static()
         .map(|k| k.to_vec())
-        .ok_or_else(|| err("handshake sem chave remota"))?;
+        .ok_or_else(|| err("Handshake did not include a remote key"))?;
     let hash = hs.get_handshake_hash().to_vec();
     let transport = hs.into_stateless_transport_mode().map_err(err)?;
     stream.set_read_timeout(None)?;
@@ -209,13 +209,13 @@ pub fn handshake(
     })
 }
 
-/// Código de 6 dígitos que os dois lados mostram no pareamento (do hash do handshake).
+/// Derive the six-digit code both computers display from the handshake hash.
 pub fn pair_code(hash: &[u8]) -> String {
     let v = u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) % 1_000_000;
     format!("{v:06}")
 }
 
-/// Cada conexão tem um leitor e um ator de escrita, com contadores Noise por direção.
+/// Each connection has a reader and a writer worker with per-direction Noise counters.
 pub struct Writer {
     socket: TcpStream,
     commands: Sender<Packet>,
@@ -327,7 +327,7 @@ impl Writer {
     fn message(msg: &Msg) -> io::Result<Vec<u8>> {
         let bytes = serde_json::to_vec(msg).map_err(err)?;
         if bytes.len() > MESSAGE_MAX {
-            return Err(err("mensagem grande demais"));
+            return Err(err("Message is too large"));
         }
         Ok(bytes)
     }
@@ -338,7 +338,7 @@ impl Writer {
         }
         let bytes = Self::message(msg)?;
         if bytes.len() > FRAGMENT_DATA {
-            return Err(err("comando grande demais"));
+            return Err(err("Command is too large"));
         }
         let packet = Packet {
             kind: KIND_MSG,
@@ -352,7 +352,7 @@ impl Writer {
             }
             Err(_) => {
                 self.shutdown();
-                Err(err("fila de comandos da conexão indisponível"))
+                Err(err("Connection command queue unavailable"))
             }
         }
     }
@@ -380,7 +380,7 @@ impl Writer {
     pub fn send_confirm(&self, msg: &Msg) -> io::Result<()> {
         let bytes = Self::message(msg)?;
         if bytes.len() > FRAGMENT_DATA {
-            return Err(err("comando grande demais"));
+            return Err(err("Command is too large"));
         }
         self.flush(&self.commands, KIND_MSG, bytes)
     }
@@ -420,7 +420,7 @@ impl Reader {
             self.stream.read_exact(&mut length)?;
             let length = u16::from_be_bytes(length) as usize;
             if length < TAG_LEN + 2 {
-                return Err(err("quadro curto demais"));
+                return Err(err("Frame is too short"));
             }
             self.stream.read_exact(&mut self.encrypted[..length])?;
             let n = self
@@ -435,7 +435,7 @@ impl Reader {
                     || (more == 1 && data.len() != FRAGMENT_DATA)
                     || self.bulk.len() + data.len() > MESSAGE_MAX
                 {
-                    return Err(err("fragmento inválido"));
+                    return Err(err("Invalid fragment"));
                 }
                 self.bulk.extend_from_slice(data);
                 if more == 1 {
@@ -448,7 +448,7 @@ impl Reader {
                 return message;
             }
             if more != 0 {
-                return Err(err("fragmento inesperado"));
+                return Err(err("Unexpected fragment"));
             }
             return match kind {
                 KIND_MSG => serde_json::from_slice(data).map(Incoming::Msg).map_err(err),
@@ -456,8 +456,42 @@ impl Reader {
                 KIND_AUDIO if data.len() == crate::audio::CHUNK_BYTES => {
                     Ok(Incoming::Audio(data.to_vec()))
                 }
-                _ => Err(err("tipo ou tamanho do quadro inválido")),
+                _ => Err(err("Invalid frame type or size")),
             };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_code_keeps_leading_zeroes_and_uses_big_endian_order() {
+        assert_eq!(pair_code(&[0, 0x0F, 0x42, 0x47]), "000007");
+        assert_eq!(pair_code(&[0, 0x01, 0x02, 0x03]), "066051");
+    }
+
+    #[test]
+    fn screen_messages_allow_older_peers_to_omit_monitor_geometry() {
+        let message = serde_json::from_str(r#"{"t":"Screen","w":1920,"h":1080}"#).unwrap();
+        assert!(matches!(
+            message,
+            Msg::Screen { w: 1920, h: 1080, monitors } if monitors.is_empty()
+        ));
+    }
+
+    #[test]
+    fn clipboard_text_preserves_unicode_across_json_round_trip() {
+        let text = "Português · 日本語 · 🌍".to_owned();
+        let encoded = Writer::message(&Msg::ClipText { text: text.clone() }).unwrap();
+        let decoded = serde_json::from_slice(&encoded).unwrap();
+        assert!(matches!(decoded, Msg::ClipText { text: received } if received == text));
+    }
+
+    #[test]
+    fn serialized_messages_must_fit_the_protocol_limit() {
+        let text = "a".repeat(MESSAGE_MAX);
+        assert!(Writer::message(&Msg::ClipText { text }).is_err());
     }
 }

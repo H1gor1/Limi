@@ -29,16 +29,18 @@ fn nearest(mons: &[Mon], x: f64, y: f64) -> usize {
     best.1
 }
 
-/// Move o ponteiro dentro do conjunto de monitores. Se o destino cai fora de todos, ele para na
-/// borda do monitor atual e devolve essa borda (uma borda sem outro monitor desse lado), quanto
-/// empurrou, e a posição ao longo dela.
+/// The outer edge, overshoot, position along the edge, and edge length.
+type EdgeHit = (Edge, f64, f64, f64);
+
+/// Move the pointer across the monitor layout. A move beyond the layout stops at the
+/// current monitor's edge and reports the hit.
 pub(super) fn step(
     mons: &[Mon],
     x: f64,
     y: f64,
     nx: f64,
     ny: f64,
-) -> ((f64, f64), Option<(Edge, f64, f64, f64)>) {
+) -> ((f64, f64), Option<EdgeHit>) {
     if mons.is_empty() || inside(mons, nx, ny).is_some() {
         return ((nx, ny), None);
     }
@@ -66,7 +68,7 @@ pub(super) fn step(
     ((cx, cy), Some((edge, amount, along, len)))
 }
 
-/// Onde o ponteiro aparece ao entrar por um lado do conjunto de monitores (`frac` ao longo do lado).
+/// Find the entry point at fraction `frac` along the given side of the monitor layout.
 pub(super) fn entry(mons: &[Mon], side: Edge, frac: f64, bw: f64, bh: f64) -> (f64, f64) {
     if mons.is_empty() {
         return (bw / 2.0, bh / 2.0);
@@ -84,7 +86,7 @@ pub(super) fn entry(mons: &[Mon], side: Edge, frac: f64, bw: f64, bh: f64) -> (f
         } else {
             0.0
         };
-        // Primeiro quem cobre essa posição; entre eles, o mais para o lado de entrada.
+        // Prefer monitors covering this position, then favor the one closest to the entry side.
         let side_score = match side {
             Edge::Left => l,
             Edge::Right => -r,
@@ -129,12 +131,12 @@ mod tests {
 
     #[test]
     fn mixed_heights_have_outer_edge_in_the_gap() {
-        // Notebook 1920x1080 à esquerda, monitor 2560x1440 à direita (mais alto).
+        // A 1920×1080 laptop on the left and a taller 2560×1440 monitor on the right.
         let mons = [[0, 180, 1920, 1080], [1920, 0, 2560, 1440]];
         let (_, pressed) = step(&mons, 1000.0, 185.0, 1000.0, 150.0);
         assert_eq!(pressed.unwrap().0, Edge::Top);
         let e = entry(&mons, Edge::Left, 0.05, 4480.0, 1440.0);
-        assert_eq!(e.0, 1920.0); // no alto só o monitor da direita existe
+        assert_eq!(e.0, 1920.0); // Only the right monitor reaches this height.
     }
 
     #[test]

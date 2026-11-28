@@ -1,50 +1,68 @@
 # Limi
 
-**Dois computadores. Um só mouse e teclado.**
+[![CI](https://github.com/H1gor1/Limi/actions/workflows/ci.yml/badge.svg)](https://github.com/H1gor1/Limi/actions/workflows/ci.yml)
 
-<img src="assets/limi-brand.png" alt="Mascote do Limi, uma lagartixa" width="260">
+**Two computers. One mouse and keyboard.**
 
-Limi conecta computadores na rede local. A **Visão geral** concentra a conexão e quatro ações rápidas. Em **Minha mesa**, organize telas e computadores pareados. Use **Compartilhar** para copiar e colar, áudio e arquivos, e **Preferências** para mouse, teclado e ajustes deste computador.
+<img src="assets/limi-brand.png" alt="Limi's gecko mascot" width="260">
 
-| Recurso | Linux | Windows | macOS |
+Limi connects computers on the same local network. Move the pointer across arranged screens, sync clipboard content, send files, or play a remote computer's audio locally. Computers pair by confirming a six-digit code and communicate over encrypted peer-to-peer sessions.
+
+## Platform support
+
+| Feature | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Ícone e menu do sistema | Bandeja com StatusNotifierItem | Área de notificação | Barra de menus |
-| Pareamento, arquivos e área de transferência | Sim | Sim | Sim |
-| Captura e injeção de mouse e teclado | Sim | — | — |
-| Compartilhamento de áudio | PulseAudio ou PipeWire | — | — |
+| Pairing, clipboard, and file transfers | Yes | Yes | Yes |
+| System menu | StatusNotifierItem tray | Notification area | Menu bar |
+| Mouse and keyboard sharing | Wayland and X11 | — | — |
+| System audio sharing | PulseAudio or PipeWire | — | — |
 
-A bandeja do Linux usa StatusNotifierItem. Funciona nos painéis com suporte ao protocolo, como o KDE Plasma e os módulos de bandeja do Xfce, Cinnamon, MATE, LXQt e Waybar. No GNOME, ative a [extensão AppIndicator e KStatusNotifierItem](https://extensions.gnome.org/extension/615/appindicator-support/) se ela ainda não estiver habilitada. Em sessões sem um painel compatível, o menu **Ações** da janela mantém os atalhos disponíveis.
+## Build and run
 
-Pelo ícone do sistema, você pode abrir o Limi, pausar ou retomar o compartilhamento, recuperar mouse e teclado, adicionar um computador e sair. O ícone tem a silhueta branca do SVG enviado com um contorno escuro. A adaptação do macOS acompanha o tema da barra de menus.
-
-## Executar
-
-Use Rust 1.90 ou mais recente para compilar. Os dois computadores precisam estar na mesma rede. O Limi usa TCP 47821 para conexão e UDP 5353 para descoberta mDNS.
+Install Rust **1.90 or later** and the native build tools for your platform. Use a C compiler and linker on Linux, Visual Studio Build Tools with the C++ workload and Windows SDK on Windows, or Xcode Command Line Tools on macOS.
 
 ```sh
-cargo run --release
+git clone https://github.com/H1gor1/Limi.git
+cd Limi
+cargo run --locked --release
 ```
 
-Também é possível compilar com `cargo build --release` e executar `target/release/limi` no Linux ou macOS, ou `target\release\limi.exe` no Windows.
+To build the executable separately, run `cargo build --locked --release`. Cargo writes it to `target/release/limi` on Linux and macOS or `target\release\limi.exe` on Windows.
 
-1. Abra **Adicionar computador** nos dois aparelhos. Use o IP mostrado na tela de pareamento se a descoberta automática falhar.
-2. Compare o código de seis dígitos e confirme em ambos se forem iguais.
-3. No Linux, organize os computadores em **Minha mesa**. A aba **Mouse e teclado** em **Preferências** informa se é preciso liberar acesso aos dispositivos de entrada e a `/dev/uinput` nos dois computadores. Pressione **Ctrl + Alt + F12** para recuperar o controle local.
-4. Ajuste o compartilhamento na Visão geral ou na seção Compartilhar. Você pode enviar um arquivo pelo seletor ou soltá-lo na janela. No Linux, o seletor usa Zenity ou KDialog.
+On Linux, Limi uses the desktop's OpenGL stack and integrates with Wayland or X11. Optional integrations use these tools.
 
-Pareamentos anteriores ao protocolo atual exigem novo pareamento nos dois computadores.
+| Integration | Tools |
+| --- | --- |
+| Automatic monitor detection | `xrandr`. Set the dimensions under **My desk** → **Screen layout** if detection is unavailable or inaccurate. |
+| File picker | `zenity` or `kdialog`. Dragging files into the window also works. |
+| System audio | `parec` and `pacat` for PulseAudio or `pw-record` and `pw-play` for PipeWire. |
+| Granting input access from the app | `pkexec` and a desktop privilege prompt for granting access to `/dev/input` and `/dev/uinput`. |
 
-## Verificação
+The Linux tray needs a panel that supports StatusNotifierItem. For GNOME, enable the [AppIndicator and KStatusNotifierItem extension](https://extensions.gnome.org/extension/615/appindicator-support/). The window's **Actions** menu also offers quick controls.
+
+## Pair and share
+
+1. Connect both computers to the same local network and open **Add computer** on each one. If discovery fails, enter the address shown in the other computer's pairing dialog.
+2. Confirm the six-digit code on both computers after checking that it matches.
+3. On Linux, arrange your computers in **My desk** → **Screen layout**. Check **Settings** → **Mouse and keyboard** for input permissions on both computers. Press **Ctrl + Alt + F12** to regain local control.
+4. Use **Sharing** to manage the clipboard and audio or to send files. Received files go to the system Downloads folder by default.
+
+Automatic discovery uses mDNS on UDP **5353**. Peer sessions use TCP **47821** by default. If that port is busy, Limi uses an available port. Open **Settings** → **System** → **Diagnostics** to check the listener port and session log. For manual pairing on a different port, enter the address as `IP:port`. If a pairing was created before the current protocol, remove it on both computers and pair again.
+
+## Develop and verify
 
 ```sh
-cargo test
-cargo run --release -- --selftest
+rustup component add rustfmt clippy
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+cargo run --locked -- --selftest target/local-selftest
 ```
 
-O autoteste cria uma subpasta exclusiva e verifica o pareamento criptografado, o roteamento de entrada simulado, a área de transferência e a transferência de arquivos. No Linux, `LIMI_SELFTEST_AUDIO=1` inclui teste PCM no servidor de áudio local.
+The headless self-test starts two cores over loopback and checks encrypted pairing, simulated input focus, screen layout, and clipboard and file transfers. It writes its artifacts into a unique subdirectory of the supplied path. On Linux, set `LIMI_SELFTEST_AUDIO=1` to exercise capture and playback using the host's audio server.
 
-- `src/core/` coordena sessões, foco, preferências e transferências.
-- `src/input/` separa a estratégia de entrada do Linux da geometria de passagem entre telas.
-- `src/proto.rs` define os comandos e o transporte Noise.
-- `src/tray.rs` integra a bandeja nativa.
-- `src/ui/` contém a visão geral, a navegação e os diálogos.
+Configuration is stored in the OS user configuration directory under `limi/config.json`. Set `LIMI_HOME` to a separate directory for an isolated development identity. The configuration includes a private device key. See the [contribution guide](CONTRIBUTING.md) for validation and reporting, and [AGENTS.md](AGENTS.md) for the source map and implementation constraints.
+
+## Design
+
+[DESIGN.md](DESIGN.md) documents the brand, typography, and desktop UI conventions. The bundled Source Sans 3 font is distributed under the [SIL Open Font License](assets/SourceSans3-OFL.txt).

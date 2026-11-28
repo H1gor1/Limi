@@ -43,7 +43,7 @@ impl App {
             });
 
         ui.add_space(if compact { 12.0 } else { 20.0 });
-        heading(ui, "Ações rápidas");
+        heading(ui, "Quick actions");
         ui.add_space(4.0);
         ui.push_id("quick-actions", |ui| {
             let tile_count = if ui.available_width() >= 726.0 { 4 } else { 2 };
@@ -76,11 +76,8 @@ impl App {
             && !self.core.input_ok.load(Ordering::Relaxed)
         {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(
-                    WARNING,
-                    "Libere o mouse e teclado para passar de uma tela à outra.",
-                );
-                if button(ui, "Ver permissões", false).clicked() {
+                ui.colored_label(WARNING, "Grant input permissions to move between screens.");
+                if button(ui, "View permissions", false).clicked() {
                     self.page = Page::Input;
                 }
             });
@@ -95,24 +92,24 @@ impl App {
         compact: bool,
     ) {
         let (status, tone) = if settings.paused {
-            ("Compartilhamento pausado", PEACH)
+            ("Sharing paused", PEACH)
         } else if peer.is_some_and(|computer| computer.connected) {
-            ("Computadores conectados", LIME)
+            ("Computers connected", LIME)
         } else if peer.is_some() {
-            ("Conexão interrompida", PEACH)
+            ("Connection lost", PEACH)
         } else {
-            ("Nenhum computador conectado", LAVENDER)
+            ("No computer connected", LAVENDER)
         };
         ui.colored_label(tone, status);
         ui.label(
-            RichText::new("Sua conexão")
+            RichText::new("Your connection")
                 .font(semibold(if compact { 32.0 } else { 39.0 }))
                 .color(SURFACE),
         );
         ui.add_space(if compact { 3.0 } else { 7.0 });
         let local = self.core.my_name();
         ui.horizontal_wrapped(|ui| {
-            endpoint(ui, "Este computador", &local);
+            endpoint(ui, "This computer", &local);
             ui.add_space(8.0);
             let (line, _) = ui.allocate_exact_size(egui::vec2(30.0, 24.0), Sense::hover());
             ui.painter()
@@ -120,22 +117,22 @@ impl App {
             ui.add_space(8.0);
             endpoint(
                 ui,
-                "Outro computador",
-                peer.map_or("Aguardando pareamento", |computer| computer.name.as_str()),
+                "Other computer",
+                peer.map_or("Waiting to pair", |computer| computer.name.as_str()),
             );
         });
         ui.add_space(if compact { 7.0 } else { 12.0 });
         ui.horizontal_wrapped(|ui| {
             if let Some(computer) = peer {
-                if hero_button(ui, "Organizar mesa", true) {
+                if hero_button(ui, "Arrange screens", true) {
                     self.page = Page::Screens;
                 }
                 if hero_button(
                     ui,
                     if computer.connected {
-                        "Adicionar computador"
+                        "Add computer"
                     } else {
-                        "Ver computadores"
+                        "View computers"
                     },
                     false,
                 ) {
@@ -145,7 +142,7 @@ impl App {
                         self.page = Page::Devices;
                     }
                 }
-            } else if hero_button(ui, "Adicionar computador", true) {
+            } else if hero_button(ui, "Add computer", true) {
                 self.add_computer();
             }
         });
@@ -181,42 +178,42 @@ impl App {
             && peer.is_some_and(|computer| self.core.peer_audio(&computer.id));
         let (title, state, action, enabled, fill) = match tile {
             QuickAction::Pause => (
-                "Compartilhamento",
+                "Sharing",
                 if settings.paused {
-                    "Pausado"
+                    "Paused"
                 } else if available {
-                    "Ativo"
+                    "Active"
                 } else {
-                    "Pronto"
+                    "Ready"
                 },
-                if settings.paused { "Retomar" } else { "Pausar" },
+                if settings.paused { "Resume" } else { "Pause" },
                 true,
                 LAVENDER_WASH,
             ),
             QuickAction::Clipboard => (
-                "Copiar e colar",
+                "Clipboard",
                 share_state(available, clipboard),
-                if clipboard { "Desativar" } else { "Ativar" },
+                if clipboard { "Disable" } else { "Enable" },
                 available,
                 SOFT,
             ),
             QuickAction::Audio => (
-                "Áudio",
+                "Audio",
                 share_state(available && crate::audio::supported(), audio),
-                if audio { "Desativar" } else { "Ativar" },
+                if audio { "Disable" } else { "Enable" },
                 available && crate::audio::supported(),
                 SOFT,
             ),
             QuickAction::File => (
-                "Arquivos",
+                "Files",
                 if self.choosing {
-                    "Seletor aberto"
+                    "File picker open"
                 } else if available {
-                    "Pronto para enviar"
+                    "Ready to send"
                 } else {
-                    "Indisponível"
+                    "Unavailable"
                 },
-                "Enviar arquivo",
+                "Send file",
                 available && !self.choosing,
                 PEACH,
             ),
@@ -252,11 +249,11 @@ impl App {
 
 fn share_state(available: bool, on: bool) -> &'static str {
     if !available {
-        "Indisponível"
+        "Unavailable"
     } else if on {
-        "Ativado"
+        "Enabled"
     } else {
-        "Desativado"
+        "Disabled"
     }
 }
 

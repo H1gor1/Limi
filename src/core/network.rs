@@ -28,16 +28,13 @@ impl Core {
         let listener = match listener {
             Ok(l) => l,
             Err(e) => {
-                self.note(format!("não consegui abrir a porta: {e}"));
+                self.note(format!("Could not open TCP listener: {e}"));
                 return;
             }
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
         *self.port.lock().unwrap() = port;
-        self.note(format!(
-            "rodando como \"{}\" na porta {port}",
-            self.my_name()
-        ));
+        self.note(format!("Running as \"{}\" on port {port}", self.my_name()));
         let core = self.clone();
         std::thread::spawn(move || {
             let (permits, active) = crossbeam_channel::bounded(24);
@@ -57,7 +54,7 @@ impl Core {
                             e.kind(),
                             std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
                         ) {
-                            core.note(format!("conexão recebida descartada ({addr:?}): {e}"));
+                            core.note(format!("Incoming connection closed ({addr:?}): {e}"));
                         }
                     }
                     let _ = active.try_recv();
@@ -75,7 +72,7 @@ impl Core {
         let daemon = match mdns_sd::ServiceDaemon::new() {
             Ok(d) => d,
             Err(e) => {
-                self.note(format!("descoberta na rede indisponível: {e}"));
+                self.note(format!("Network discovery unavailable: {e}"));
                 return;
             }
         };
@@ -105,7 +102,7 @@ impl Core {
                             .collect();
                         let first = !core.discovered.lock().unwrap().contains_key(&id);
                         if first {
-                            core.note(format!("visto na rede: {name}"));
+                            core.note(format!("Discovered {name} on the network"));
                         }
                         core.discovered.lock().unwrap().insert(
                             id.clone(),
@@ -148,12 +145,12 @@ impl Core {
                 let info = info.enable_addr_auto();
                 if let Err(e) = daemon.register(info) {
                     drop(guard);
-                    self.note(format!("não consegui anunciar na rede: {e}"));
+                    self.note(format!("Could not advertise on the network: {e}"));
                 }
             }
             Err(e) => {
                 drop(guard);
-                self.note(format!("não consegui anunciar na rede: {e}"));
+                self.note(format!("Could not advertise on the network: {e}"));
             }
         }
     }
@@ -163,11 +160,11 @@ impl Core {
         while !self.stopping() {
             std::thread::sleep(Duration::from_millis(1000));
             tick += 1;
-            // Ping a cada 3 s mantém as sessões vivas (o outro lado desiste depois de 10 s).
+            // Keep sessions alive with a ping every 3 s. The peer times out after 10 s.
             if tick.is_multiple_of(3) {
                 self.broadcast(&Msg::Ping);
             }
-            // Tempo do pareamento.
+            // Check the pairing deadline.
             let expired = self
                 .pair_since
                 .lock()
@@ -176,7 +173,7 @@ impl Core {
                 .unwrap_or(false);
             if expired && *self.pair.lock().unwrap() == PairStep::Searching {
                 *self.pair.lock().unwrap() = PairStep::Failed {
-                    reason: "nenhum dispositivo em modo de pareamento apareceu a tempo".into(),
+                    reason: "No computer in pairing mode responded in time".into(),
                 };
                 *self.pair_since.lock().unwrap() = None;
                 self.advertise();
@@ -229,7 +226,7 @@ impl Core {
         }
     }
 
-    /// Liga para um endereço, faz o handshake e cuida da sessão (bloqueia até ela acabar).
+    /// Dial an address, perform the handshake, and run the session until it ends.
     pub(super) fn dial(
         self: Arc<Self>,
         addr: SocketAddr,
@@ -241,9 +238,8 @@ impl Core {
         let remote_id = id_from_key(&h.remote_key);
         if let Some(exp) = &expect {
             if *exp != remote_id {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    "o dispositivo respondeu com outra chave; conexão descartada",
+                return Err(std::io::Error::other(
+                    "The computer returned a different key. The connection was closed.",
                 ));
             }
         }
@@ -268,7 +264,9 @@ impl Core {
         let remote_key = h.remote_key.clone();
         let remote_id = id_from_key(&remote_key);
         if remote_id == self.my_id {
-            return Err(std::io::Error::other("o endereço é deste computador"));
+            return Err(std::io::Error::other(
+                "The address belongs to this computer",
+            ));
         }
         let code = proto::pair_code(&h.hash);
         let (writer, mut reader) = proto::split(h)?;
@@ -291,17 +289,14 @@ impl Core {
             port: remote_port,
         }) = reader.recv()?
         else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "esperava Hello",
-            ));
+            return Err(std::io::Error::other("Expected a Hello message"));
         };
         if id != remote_id || remote_port == 0 {
-            return Err(std::io::Error::other("identidade anunciada inválida"));
+            return Err(std::io::Error::other("Invalid advertised identity"));
         }
         let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
         let name = if name.trim().is_empty() {
-            "Outro computador".into()
+            "Other computer".into()
         } else {
             name
         };
@@ -334,7 +329,7 @@ impl Core {
                 code,
             );
         }
-        // Sessão normal: só com dispositivos pareados, com a chave guardada.
+        // Regular sessions require the stored key of a paired computer.
         let known = self
             .cfg
             .lock()
@@ -344,12 +339,9 @@ impl Core {
             .unwrap_or(false);
         if !known {
             let _ = writer.send(&Msg::Bye);
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "dispositivo não pareado",
-            ));
+            return Err(std::io::Error::other("Computer is unpaired"));
         }
-        // Atualiza nome e endereço.
+        // Update the peer name and address.
         {
             let mut cfg = self.cfg.lock().unwrap();
             if let Some(p) = cfg.peers.iter_mut().find(|p| p.id == remote_id) {
@@ -358,8 +350,8 @@ impl Core {
             }
             self.storage.submit(&cfg);
         }
-        let writer = Arc::try_unwrap(writer)
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, "canal em uso"))?;
+        let writer =
+            Arc::try_unwrap(writer).map_err(|_| std::io::Error::other("Channel is in use"))?;
         let session = Arc::new(Session {
             id: remote_id.clone(),
             name: name.clone(),
@@ -372,7 +364,7 @@ impl Core {
         {
             let mut sessions = self.sessions.lock().unwrap();
             if let Some(old) = sessions.get(&remote_id) {
-                // Duas conexões ao mesmo tempo: fica a aberta por quem tem o id menor.
+                // For simultaneous connections, keep the one initiated by the lower device ID.
                 let keep_new = initiator < old.initiator;
                 if !keep_new {
                     session.writer.shutdown();
@@ -383,7 +375,7 @@ impl Core {
             }
             sessions.insert(remote_id.clone(), session.clone());
         }
-        self.note(format!("conectado a {name}"));
+        self.note(format!("Connected to {name}"));
         let _ = session.writer.send(&self.screen_msg());
         let _ = session.writer.send(&Msg::InputReady {
             ready: self.input_ready(),
@@ -391,7 +383,7 @@ impl Core {
         if self.peer_audio(&remote_id) {
             let _ = session.writer.send(&Msg::AudioListen { on: true });
         }
-        // Diz ao outro onde ele está, se já houver arranjo.
+        // Send any saved screen placement to the peer.
         let placement = self.cfg.lock().unwrap().peer(&remote_id).and_then(|peer| {
             peer.placement
                 .map(|placement| (placement, peer.placement_revision))
@@ -422,7 +414,7 @@ impl Core {
             self.screens.lock().unwrap().remove(&remote_id);
             self.monitors.lock().unwrap().remove(&remote_id);
             self.listeners.lock().unwrap().remove(&remote_id);
-            self.note(format!("desconectado de {name}"));
+            self.note(format!("Disconnected from {name}"));
             self.notify_peer_gone(&remote_id);
         }
         result
@@ -461,11 +453,11 @@ impl Core {
                     Msg::AudioListen { on } => {
                         if on {
                             self.listeners.lock().unwrap().insert(session.id.clone());
-                            // Só um toca o som dos outros: ligar lá desliga aqui.
+                            // Only one computer plays shared audio at a time.
                             if self.peer_audio(&session.id) {
                                 self.set_peer_audio(&session.id, false);
                                 self.toast(format!(
-                                    "O som agora toca em {}; aqui ficou desligado",
+                                    "Shared audio is now playing on {}",
                                     session.name
                                 ));
                             }
@@ -474,11 +466,11 @@ impl Core {
                         }
                     }
                     Msg::AudioStart { rate, channels } => self.note(format!(
-                        "som: tocando o som de {} ({rate} Hz, {channels} canais)",
+                        "audio: playing from {} ({rate} Hz, {channels} channels)",
                         session.name
                     )),
                     Msg::AudioBye => {
-                        self.note(format!("som: {} encerrou o envio do som", session.name))
+                        self.note(format!("audio: {} stopped streaming", session.name))
                     }
                     Msg::Bye => return Ok(()),
                     Msg::Screen { w, h, monitors } => {
@@ -521,14 +513,14 @@ impl Core {
                                 p.placement_revision = revision;
                                 self.storage.submit(&cfg);
                                 drop(cfg);
-                                let lado = match side {
-                                    Edge::Left => "à esquerda",
-                                    Edge::Right => "à direita",
-                                    Edge::Top => "acima",
-                                    Edge::Bottom => "abaixo",
+                                let side = match side {
+                                    Edge::Left => "left",
+                                    Edge::Right => "right",
+                                    Edge::Top => "above",
+                                    Edge::Bottom => "below",
                                 };
                                 self.toast(format!(
-                                    "arranjo atualizado por {}: ele fica {lado} daqui",
+                                    "Screen layout updated by {} ({side})",
                                     session.name
                                 ));
                             }
@@ -559,7 +551,7 @@ impl Core {
                                 at: Instant::now(),
                             });
                             if let Some(tx) = self.clip_tx.lock().unwrap().as_ref() {
-                                let _ = tx.try_send(ClipCmd::SetText(text));
+                                let _ = tx.try_send(ClipCmd::Text(text));
                             }
                         }
                     }
@@ -569,12 +561,12 @@ impl Core {
                                 let rgba = img.to_rgba8();
                                 *self.last_clip.lock().unwrap() = Some(ClipInfo {
                                     kind: "image",
-                                    summary: format!("Imagem {w} × {h}"),
+                                    summary: format!("Image {w} × {h}"),
                                     from: session.name.clone(),
                                     at: Instant::now(),
                                 });
                                 if let Some(tx) = self.clip_tx.lock().unwrap().as_ref() {
-                                    let _ = tx.try_send(ClipCmd::SetImage(
+                                    let _ = tx.try_send(ClipCmd::Image(
                                         rgba.width(),
                                         rgba.height(),
                                         rgba.into_raw(),

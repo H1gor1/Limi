@@ -35,7 +35,7 @@ impl Core {
         )
     }
 
-    /// Exibe a espera imediatamente e deixa a confirmação no trabalhador da conexão.
+    /// Show the waiting state immediately and let the connection worker send confirmation.
     pub fn pair_answer(self: &Arc<Self>, yes: bool) {
         let mut pending = self.pending.lock().unwrap();
         let Some(pair) = pending.as_ref() else { return };
@@ -51,7 +51,7 @@ impl Core {
         } else {
             pending.take();
             *step = PairStep::Failed {
-                reason: "Pareamento recusado neste computador.".into(),
+                reason: "Pairing declined on this computer.".into(),
             };
         }
         drop(step);
@@ -67,7 +67,7 @@ impl Core {
                 {
                     pending.take();
                     *core.pair.lock().unwrap() = PairStep::Failed {
-                        reason: format!("Não foi possível enviar a confirmação: {error}"),
+                        reason: format!("Could not send confirmation: {error}"),
                     };
                 }
                 writer.shutdown();
@@ -108,21 +108,21 @@ impl Core {
                     name: rec.name.clone(),
                 };
                 drop(pending);
-                self.toast(format!("{} está ligado", rec.name));
+                self.toast(format!("Connected to {}", rec.name));
                 self.advertise();
             }
             (_, Some(false)) => {
                 p.writer.shutdown();
                 *pending = None;
                 *self.pair.lock().unwrap() = PairStep::Failed {
-                    reason: "o outro dispositivo recusou o pareamento".into(),
+                    reason: "The other computer declined pairing".into(),
                 };
             }
             _ => {}
         }
     }
 
-    /// Ligar direto a um endereço (quando a descoberta automática não funciona na rede).
+    /// Connect directly to an address when automatic discovery is unavailable.
     pub fn dial_address(self: &Arc<Self>, text: &str) {
         let text = text.trim();
         let addr: Option<SocketAddr> = text.parse::<SocketAddr>().ok().or_else(|| {
@@ -131,7 +131,7 @@ impl Core {
                 .map(|ip| SocketAddr::new(ip, DEFAULT_PORT))
         });
         let Some(addr) = addr else {
-            self.toast(format!("Endereço inválido: {text}"));
+            self.toast(format!("Invalid address: {text}"));
             return;
         };
         if !self.pairing_open() {
@@ -140,11 +140,11 @@ impl Core {
         let core = self.clone();
         std::thread::spawn(move || {
             if let Err(e) = core.clone().dial(addr, None, "pair") {
-                core.note(format!("não consegui conectar a {addr}: {e}"));
+                core.note(format!("Could not connect to {addr}: {e}"));
                 let mut p = core.pair.lock().unwrap();
                 if *p == PairStep::Searching {
                     *p = PairStep::Failed {
-                        reason: format!("não consegui conectar a {addr}: {e}"),
+                        reason: format!("Could not connect to {addr}: {e}"),
                     };
                 }
             }
@@ -172,7 +172,7 @@ impl Core {
             .cloned()
             .collect();
         for d in cands {
-            // Só quem tem o id menor liga, para os dois não ligarem ao mesmo tempo.
+            // Let the lower device ID initiate to avoid simultaneous connections.
             if self.my_id.as_str() > d.id.as_str()
                 || !self.pair_tried.lock().unwrap().insert(d.id.clone())
             {
@@ -200,9 +200,8 @@ impl Core {
         if !self.pairing_open() || pending.is_some() {
             drop(pending);
             let _ = writer.send_confirm(&Msg::PairConfirm { ok: false });
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "pedido de pareamento fora do modo de pareamento",
+            return Err(std::io::Error::other(
+                "Pairing request received outside pairing mode",
             ));
         }
         let name = record.name.clone();
@@ -245,7 +244,7 @@ impl Core {
                     if failed {
                         pending.take();
                         *step = PairStep::Failed {
-                            reason: format!("a conexão caiu: {e}"),
+                            reason: format!("Connection lost: {e}"),
                         };
                     }
                     return Ok(());

@@ -1,5 +1,4 @@
-//! Limi: um mouse e um teclado para vários computadores na mesma rede,
-//! com copiar e colar e envio de arquivos.
+//! Share a mouse, keyboard, clipboard, and files across computers on a local network.
 
 mod audio;
 mod clip;
@@ -14,7 +13,7 @@ mod ui;
 
 use std::sync::Arc;
 
-/// Lê "WxH+X+Y" (aceita "1920/344x1080/194+0+0", como o xrandr escreve).
+/// Parse xrandr geometry, with optional physical dimensions such as "1920/344x1080/194+0+0".
 #[cfg(target_os = "linux")]
 fn parse_geom(tok: &str) -> Option<config::Mon> {
     let first = tok.find(['+', '-'])?;
@@ -29,7 +28,7 @@ fn parse_geom(tok: &str) -> Option<config::Mon> {
     (w > 100 && h > 100).then_some([x, y, w, h])
 }
 
-/// Monitores da área de trabalho (xrandr, que também responde no XWayland do KDE e do GNOME).
+/// Detect desktop monitors with xrandr, including via XWayland when available.
 #[cfg(target_os = "linux")]
 pub fn detect_monitors() -> Vec<config::Mon> {
     let run = |args: &[&str]| {
@@ -103,7 +102,7 @@ fn main() -> eframe::Result<()> {
     }
 
     let icon = image::load_from_memory(include_bytes!("../assets/limi-brand.png"))
-        .expect("ícone PNG incorporado")
+        .expect("embedded PNG icon")
         .thumbnail(128, 128)
         .into_rgba8();
     let icon = egui::IconData {
@@ -143,4 +142,25 @@ fn main() -> eframe::Result<()> {
         let _ = worker.join();
     }
     result
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::parse_geom;
+
+    #[test]
+    fn parses_xrandr_geometry_with_mm_sizes_and_negative_offsets() {
+        assert_eq!(
+            parse_geom("1920/344x1080/194-1920+20"),
+            Some([-1920, 20, 1920, 1080])
+        );
+        assert_eq!(parse_geom("2560x1440+0-1440"), Some([0, -1440, 2560, 1440]));
+    }
+
+    #[test]
+    fn skips_invalid_or_unusable_xrandr_geometry() {
+        for token in ["connected", "1920x1080+0", "1920xbogus+0+0", "100x1080+0+0"] {
+            assert_eq!(parse_geom(token), None, "{token}");
+        }
+    }
 }

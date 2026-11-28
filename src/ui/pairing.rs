@@ -19,15 +19,15 @@ impl Pairing {
             .frame(egui::Frame::new().fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, theme::BORDER)).corner_radius(16).inner_margin(24))
             .show(ctx, |ui| {
                 ui.set_width(420.0_f32.min((ctx.content_rect().width() - 80.0).max(240.0)));
-                ui.heading("Adicionar computador");
+                ui.heading("Add computer");
                 ui.add_space(12.0);
                 match &step {
                     PairStep::Idle | PairStep::Searching => {
-                        ui.label("Abra Adicionar computador nos dois aparelhos, conectados à mesma rede.");
+                        ui.label("Open Add computer on both computers while they are on the same network.");
                         ui.add_space(16.0);
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new("Procurando computadores…").color(theme::MUTED));
+                            ui.label(RichText::new("Looking for computers…").color(theme::MUTED));
                         });
                         let mut found: Vec<_> = core.discovered.lock().unwrap().values().filter(|p| p.pairing).cloned().collect();
                         found.sort_by(|a, b| a.name.cmp(&b.name));
@@ -35,61 +35,61 @@ impl Pairing {
                             if let Some(addr) = peer.addrs.first() {
                                 ui.horizontal(|ui| {
                                     ui.label(&peer.name);
-                                    if theme::button(ui, "Conectar", false).clicked() { core.dial_address(&addr.to_string()); }
+                                    if theme::button(ui, "Connect", false).clicked() { core.dial_address(&addr.to_string()); }
                                 });
                             }
                         }
                         ui.add_space(16.0);
                         ui.separator();
                         ui.add_space(12.0);
-                        ui.label(RichText::new("Ou conecte pelo endereço IP").strong());
+                        ui.label(RichText::new("Or connect by IP address").strong());
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            let field = ui.add(egui::TextEdit::singleline(&mut self.address).hint_text("IP do outro computador").desired_width(245.0));
-                            let submit = theme::button(ui, "Conectar", false).clicked()
+                            let field = ui.add(egui::TextEdit::singleline(&mut self.address).hint_text("Other computer's IP address").desired_width(245.0));
+                            let submit = theme::button(ui, "Connect", false).clicked()
                                 || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                             if submit && !self.address.trim().is_empty() { core.dial_address(&self.address); }
                         });
                         let addrs = local_addresses();
                         if !addrs.is_empty() {
                             ui.add_space(8.0);
-                            ui.label(RichText::new(format!("Endereço deste computador: {}", addrs.join(", "))).small().color(theme::MUTED));
+                            ui.label(RichText::new(format!("This computer's address: {}", addrs.join(", "))).small().color(theme::MUTED));
                         }
                     }
                     PairStep::Found { name, code } => {
-                        ui.label(format!("Confira se este código também aparece em {name}:"));
+                        ui.label(format!("Check that {name} shows the same code:"));
                         ui.add_space(16.0);
                         ui.label(RichText::new(code).size(36.0).strong().color(theme::ACCENT));
                         ui.add_space(12.0);
-                        ui.label("Só confirme se os seis dígitos forem iguais nas duas telas.");
+                        ui.label("Confirm only if all six digits match on both screens.");
                         ui.add_space(20.0);
                         ui.horizontal(|ui| {
-                            if theme::button(ui, "Os códigos são iguais", true).clicked() { core.pair_answer(true); }
-                            if theme::button(ui, "Não são iguais", false).clicked() { core.pair_answer(false); }
+                            if theme::button(ui, "Codes match", true).clicked() { core.pair_answer(true); }
+                            if theme::button(ui, "Codes differ", false).clicked() { core.pair_answer(false); }
                         });
                     }
                     PairStep::Waiting { name } => {
-                        ui.horizontal(|ui| { ui.spinner(); ui.label(format!("Aguardando confirmação em {name}…")); });
+                        ui.horizontal(|ui| { ui.spinner(); ui.label(format!("Waiting for confirmation on {name}…")); });
                     }
                     PairStep::Done { name } => {
-                        ui.label(RichText::new(format!("{name} está pareado.")).strong().color(theme::ACCENT));
+                        ui.label(RichText::new(format!("Paired with {name}.")).strong().color(theme::ACCENT));
                         ui.add_space(8.0);
-                        ui.label("Agora você pode organizar os computadores na sua mesa.");
+                        ui.label("You can now arrange your computers in My desk.");
                         ui.add_space(20.0);
-                        if theme::button(ui, "Concluir", true).clicked() { close = true; }
+                        if theme::button(ui, "Done", true).clicked() { close = true; }
                     }
                     PairStep::Failed { reason } => {
-                        ui.label(RichText::new("Não foi possível parear").strong().color(theme::ERROR));
+                        ui.label(RichText::new("Could not pair").strong().color(theme::ERROR));
                         ui.add_space(8.0);
                         ui.label(reason);
                         ui.add_space(8.0);
-                        ui.label("Confira a rede e abra o pareamento nos dois computadores antes de tentar novamente.");
+                        ui.label("Check the network and open Add computer on both computers before trying again.");
                         ui.add_space(20.0);
-                        if theme::button(ui, "Tentar novamente", true).clicked() { core.pair_cancel(); core.pair_start(); }
+                        if theme::button(ui, "Try again", true).clicked() { core.pair_cancel(); core.pair_start(); }
                     }
                 }
                 ui.add_space(12.0);
-                if !matches!(step, PairStep::Done { .. }) && theme::button(ui, "Cancelar", false).clicked() { close = true; }
+                if !matches!(step, PairStep::Done { .. }) && theme::button(ui, "Cancel", false).clicked() { close = true; }
             });
         if close || modal.should_close() {
             core.pair_cancel();

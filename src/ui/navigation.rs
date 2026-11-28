@@ -14,10 +14,10 @@ impl Destination {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Overview => "Visão geral",
-            Self::Desk => "Minha mesa",
-            Self::Sharing => "Compartilhar",
-            Self::Settings => "Preferências",
+            Self::Overview => "Overview",
+            Self::Desk => "My desk",
+            Self::Sharing => "Sharing",
+            Self::Settings => "Settings",
         }
     }
 
@@ -49,15 +49,15 @@ impl App {
                 self.destinations(ui);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.menu_button("Ações", |ui| {
-                    if ui.button("Adicionar computador").clicked() {
+                ui.menu_button("Actions", |ui| {
+                    if ui.button("Add computer").clicked() {
                         ui.close();
                         self.add_computer();
                     }
                     let label = if self.core.active() {
-                        "Pausar compartilhamento"
+                        "Pause sharing"
                     } else {
-                        "Retomar compartilhamento"
+                        "Resume sharing"
                     };
                     if ui.button(label).clicked() {
                         ui.close();
@@ -66,7 +66,7 @@ impl App {
                     if ui
                         .add_enabled(
                             self.core.input_focus().is_some(),
-                            Button::new("Recuperar mouse e teclado"),
+                            Button::new("Regain mouse and keyboard control"),
                         )
                         .clicked()
                     {
@@ -74,7 +74,7 @@ impl App {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Sair do Limi").clicked() {
+                    if ui.button("Quit Limi").clicked() {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });

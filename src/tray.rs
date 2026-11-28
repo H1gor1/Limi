@@ -43,12 +43,12 @@ impl Tray {
     // Creation runs inside the native GUI event loop, including on macOS.
     pub fn start(ctx: &Context, paused: bool, has_focus: bool) -> Result<Self, String> {
         let menu = Menu::new();
-        let open = Action::Open.item("Abrir Limi", true);
+        let open = Action::Open.item("Open Limi", true);
         let pause = Action::TogglePause.item(pause_label(paused), true);
-        let take_back = Action::TakeBack.item("Trazer mouse e teclado de volta", has_focus);
-        let pair = Action::Pair.item("Adicionar computador…", true);
+        let take_back = Action::TakeBack.item("Regain mouse and keyboard control", has_focus);
+        let pair = Action::Pair.item("Add computer…", true);
         let divider = PredefinedMenuItem::separator();
-        let quit = Action::Quit.item("Sair do Limi", true);
+        let quit = Action::Quit.item("Quit Limi", true);
         menu.append_items(&[&open, &pause, &take_back, &pair, &divider, &quit])
             .map_err(|e| e.to_string())?;
 
@@ -134,8 +134,8 @@ impl Tray {
 
 fn pause_label(paused: bool) -> &'static str {
     if paused {
-        "Retomar compartilhamento"
+        "Resume sharing"
     } else {
-        "Pausar compartilhamento"
+        "Pause sharing"
     }
 }

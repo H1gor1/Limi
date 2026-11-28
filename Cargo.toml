@@ -28,6 +28,9 @@ if-addrs = "0.13"
 libc = "0.2"
 tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
 
+[dev-dependencies]
+tempfile = "3"
+
 [profile.release]
 opt-level = 2
 

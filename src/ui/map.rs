@@ -67,15 +67,15 @@ pub(super) fn show(ui: &mut egui::Ui, local: &str, peer: Option<&PeerView>) -> M
             remote_rect
         };
         connection(&painter, local_rect.center(), remote.center(), ACCENT);
-        computer(&painter, local_rect, local, "Este computador", true, true);
+        computer(&painter, local_rect, local, "This computer", true, true);
         computer(
             &painter,
             remote,
             &peer.name,
             if peer.connected {
-                "Conectado"
+                "Connected"
             } else {
-                "Desconectado"
+                "Disconnected"
             },
             false,
             peer.connected,
@@ -109,7 +109,7 @@ pub(super) fn show(ui: &mut egui::Ui, local: &str, peer: Option<&PeerView>) -> M
             remote_rect.center(),
             Color32::from_rgb(163, 180, 158),
         );
-        computer(&painter, local_rect, local, "Este computador", true, true);
+        computer(&painter, local_rect, local, "This computer", true, true);
         painter.rect_filled(remote_rect, 12, Color32::from_rgb(250, 249, 239));
         painter.rect_stroke(
             remote_rect,
@@ -128,7 +128,7 @@ pub(super) fn show(ui: &mut egui::Ui, local: &str, peer: Option<&PeerView>) -> M
         clipped.text(
             remote_rect.center() + Vec2::new(0.0, 15.0),
             Align2::CENTER_CENTER,
-            "Adicionar",
+            "Add",
             FontId::proportional(13.0),
             ACCENT,
         );
@@ -138,7 +138,7 @@ pub(super) fn show(ui: &mut egui::Ui, local: &str, peer: Option<&PeerView>) -> M
                 ui.id().with("add_computer_map"),
                 Sense::click(),
             )
-            .on_hover_text("Adicionar computador")
+            .on_hover_text("Add computer")
             .clicked()
         {
             action = MapAction::Add;
@@ -148,17 +148,17 @@ pub(super) fn show(ui: &mut egui::Ui, local: &str, peer: Option<&PeerView>) -> M
     ui.add_space(12.0);
     if peer.is_some() {
         ui.label(
-            egui::RichText::new("Posição do outro computador")
+            egui::RichText::new("Other computer's position")
                 .size(13.0)
                 .color(MUTED),
         );
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             for (label, edge) in [
-                ("Esquerda", Edge::Left),
-                ("Direita", Edge::Right),
-                ("Acima", Edge::Top),
-                ("Abaixo", Edge::Bottom),
+                ("Left", Edge::Left),
+                ("Right", Edge::Right),
+                ("Above", Edge::Top),
+                ("Below", Edge::Bottom),
             ] {
                 let selected = peer
                     .and_then(|peer| peer.placement)
@@ -172,8 +172,8 @@ pub(super) fn show(ui: &mut egui::Ui, local: &str, peer: Option<&PeerView>) -> M
         });
     } else {
         ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Nenhum computador conectado").color(MUTED));
-            if theme::button(ui, "Adicionar computador", true).clicked() {
+            ui.label(egui::RichText::new("No computer connected").color(MUTED));
+            if theme::button(ui, "Add computer", true).clicked() {
                 action = MapAction::Add;
             }
         });

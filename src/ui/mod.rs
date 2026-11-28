@@ -49,7 +49,7 @@ impl App {
         setup(&cc.egui_ctx);
         let brand = texture(
             &cc.egui_ctx,
-            "marca-limi",
+            "limi-brand",
             include_bytes!("../../assets/limi-brand.png"),
         );
         let (picker, picked) = bounded(1);
@@ -85,7 +85,7 @@ impl App {
 
     fn enqueue(&mut self, work: impl FnOnce(&Arc<Core>) + Send + 'static) {
         if self.work.try_send(Box::new(work)).is_err() {
-            self.notify("O Limi está ocupado. Tente mais uma vez.");
+            self.notify("Limi is busy. Try again.");
         }
     }
 
@@ -123,7 +123,7 @@ impl App {
                 .canonicalize()
                 .and_then(|path| crate::platform::open_folder(&path))
             {
-                core.toast(format!("Não foi possível abrir a pasta: {error}"));
+                core.toast(format!("Could not open the folder: {error}"));
             }
         });
     }
@@ -133,7 +133,7 @@ impl App {
             self.tray_started = true;
             match Tray::start(ctx, !self.core.active(), self.core.input_focus().is_some()) {
                 Ok(tray) => self.tray = Some(tray),
-                Err(error) => self.core.note(format!("Bandeja indisponível: {error}")),
+                Err(error) => self.core.note(format!("System tray unavailable: {error}")),
             }
         }
 
@@ -180,7 +180,7 @@ impl App {
         };
         let mut id = current.id.clone();
         ui.horizontal(|ui| {
-            ui.label("Computador");
+            ui.label("Computer");
             egui::ComboBox::from_id_salt("other-computer")
                 .selected_text(&current.name)
                 .show_ui(ui, |ui| {
@@ -202,7 +202,7 @@ impl App {
             }
             map::MapAction::None => {}
         }
-        if peer.is_some() && button(ui, "Adicionar computador", false).clicked() {
+        if peer.is_some() && button(ui, "Add computer", false).clicked() {
             self.add_computer();
         }
     }
@@ -214,12 +214,12 @@ impl App {
                 caption(
                     ui,
                     if sending {
-                        format!("Mouse e teclado em {name}")
+                        format!("Controlling {name}")
                     } else {
-                        format!("Controle recebido de {name}")
+                        format!("Controlled by {name}")
                     },
                 );
-                if button(ui, "Trazer de volta", false).clicked() {
+                if button(ui, "Regain control", false).clicked() {
                     self.take_back();
                 }
             });
@@ -257,7 +257,7 @@ impl App {
             if let Err(error) =
                 image::save_buffer(path, &bytes, w as u32, h as u32, image::ColorType::Rgba8)
             {
-                eprintln!("Não foi possível salvar a captura: {error}");
+                eprintln!("Could not save the screenshot: {error}");
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -356,9 +356,7 @@ impl eframe::App for App {
                         self.core.send_file(peer.id.clone(), path);
                     }
                 }
-                _ => self.notify(
-                    "Conecte um computador e retome o compartilhamento para enviar arquivos.",
-                ),
+                _ => self.notify("Connect a computer and resume sharing to send files."),
             }
         }
         self.capture_screenshot(ctx);
@@ -367,7 +365,7 @@ impl eframe::App for App {
 
 fn texture(ctx: &Context, name: &str, png: &[u8]) -> TextureHandle {
     let image = image::load_from_memory(png)
-        .expect("PNG incorporado")
+        .expect("embedded PNG")
         .into_rgba8();
     ctx.load_texture(
         name,
@@ -393,7 +391,7 @@ fn feature(ui: &mut Ui, title: &str, on: bool, enabled: bool) -> bool {
         ui.label(RichText::new(title).font(semibold(16.0)));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let mut value = on;
-            let state = if on { "Ativado" } else { "Desativado" };
+            let state = if on { "Enabled" } else { "Disabled" };
             let label = if enabled {
                 RichText::new(state)
             } else {

@@ -5,7 +5,7 @@ pub fn pick_file() -> Result<Option<PathBuf>, String> {
     use std::os::unix::ffi::OsStringExt;
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.contains("KDE"));
     let native = ("kdialog", ["--getopenfilename", "."]);
-    let gtk = ("zenity", ["--file-selection", "--title=Enviar arquivo"]);
+    let gtk = ("zenity", ["--file-selection", "--title=Send file"]);
     for (program, args) in if kde { [native, gtk] } else { [gtk, native] } {
         match std::process::Command::new(program).args(args).output() {
             Ok(output) if output.status.success() => {
@@ -22,16 +22,14 @@ pub fn pick_file() -> Result<Option<PathBuf>, String> {
         }
     }
     Err(
-        "O seletor de arquivos não abriu. Solte o arquivo na janela ou instale Zenity ou KDialog."
+        "Could not open the file picker. Drop the file into this window or install Zenity or KDialog."
             .into(),
     )
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn pick_file() -> Result<Option<PathBuf>, String> {
-    Ok(rfd::FileDialog::new()
-        .set_title("Enviar arquivo")
-        .pick_file())
+    Ok(rfd::FileDialog::new().set_title("Send file").pick_file())
 }
 
 pub fn open_folder(path: &Path) -> std::io::Result<()> {

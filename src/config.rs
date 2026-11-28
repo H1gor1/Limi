@@ -1,12 +1,11 @@
-//! Identidade deste computador, ajustes e dispositivos pareados, guardados em
-//! ~/.config/limi/config.json.
+//! Device identity, preferences, and paired computers persisted in config.json.
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
-/// Um monitor: x, y, largura, altura (pixels da área de trabalho, origem no canto do conjunto).
+/// Monitor geometry: x, y, width, and height in desktop pixels relative to the layout origin.
 pub type Mon = [i32; 4];
 
 pub const NOISE_PARAMS: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
@@ -34,7 +33,7 @@ impl Edge {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
     pub edge: Edge,
-    /// Posição ao longo da borda, 0..1.
+    /// Position along the edge, from 0 to 1.
     pub offset: f32,
 }
 
@@ -55,11 +54,11 @@ pub struct Settings {
     pub mode: PassMode,
     pub corners: bool,
     pub mouse_speed: f32,
-    /// Tamanho da área de tela deste computador (0 = detectar).
+    /// Local screen width. Zero enables automatic detection.
     pub screen_w: u32,
     pub screen_h: u32,
     pub downloads: String,
-    /// Tocar aqui o som dos outros computadores.
+    /// Play audio from other computers locally.
     pub audio_listen: bool,
     pub audio_peer: Option<String>,
     pub clipboard_peers: std::collections::HashMap<String, bool>,
@@ -121,7 +120,7 @@ pub fn unb64(s: &str) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// Identificador curto de um dispositivo: os 8 primeiros bytes do SHA-256 da chave pública.
+/// Short device ID derived from the first eight bytes of the public key’s SHA-256 digest.
 pub fn id_from_key(public_key: &[u8]) -> String {
     let h = Sha256::digest(public_key);
     h[..8].iter().map(|b| format!("{b:02x}")).collect()
@@ -153,8 +152,8 @@ fn host_name() -> String {
     if n.is_empty() || n == "localhost" {
         std::env::var("USER")
             .or_else(|_| std::env::var("USERNAME"))
-            .map(|u| format!("Computador de {u}"))
-            .unwrap_or_else(|_| "Este computador".into())
+            .map(|u| format!("{u}'s computer"))
+            .unwrap_or_else(|_| "This computer".into())
     } else {
         n
     }
@@ -174,7 +173,7 @@ impl Config {
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let mut c: Config = serde_json::from_str(&text)
-                    .unwrap_or_else(|e| panic!("configuração inválida em {}: {e}", path.display()));
+                    .unwrap_or_else(|e| panic!("Invalid configuration in {}: {e}", path.display()));
                 c.path = path;
                 if c.settings.downloads.is_empty() {
                     c.settings.downloads = default_downloads();
@@ -184,12 +183,16 @@ impl Config {
                 return c;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => panic!("não foi possível ler {}: {e}", path.display()),
+            Err(e) => panic!("Could not read {}: {e}", path.display()),
         }
         let builder = snow::Builder::new(NOISE_PARAMS.parse().unwrap());
-        let kp = builder.generate_keypair().expect("gerar chave");
-        let mut settings = Settings::default();
-        settings.downloads = default_downloads();
+        let kp = builder
+            .generate_keypair()
+            .expect("generate device key pair");
+        let settings = Settings {
+            downloads: default_downloads(),
+            ..Settings::default()
+        };
         let c = Config {
             name: host_name(),
             private_key: b64(&kp.private),
@@ -235,10 +238,7 @@ impl Config {
             result
         })();
         if let Err(e) = result {
-            eprintln!(
-                "[limi] não foi possível salvar {}: {e}",
-                self.path.display()
-            );
+            eprintln!("[limi] Could not save {}: {e}", self.path.display());
         }
     }
 
@@ -248,5 +248,70 @@ impl Config {
 
     pub fn peer(&self, id: &str) -> Option<&PeerRecord> {
         self.peers.iter().find(|p| p.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_identity_and_preferences_survive_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device").join("config.json");
+        let mut config = Config::load_or_create_at(path.clone());
+        let id = config.id();
+        assert_eq!(id.len(), 16);
+        assert_eq!(unb64(&config.private_key).len(), 32);
+        config.name = "Office".into();
+        config.settings.clipboard = false;
+        config.save();
+
+        let reloaded = Config::load_or_create_at(path);
+        assert_eq!(reloaded.id(), id);
+        assert_eq!(reloaded.private_key, config.private_key);
+        assert_eq!(reloaded.name, "Office");
+        assert!(!reloaded.settings.clipboard);
+    }
+
+    #[test]
+    fn older_configs_get_defaults_and_screen_dimensions_are_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+                "name": "Existing computer",
+                "private_key": "secret",
+                "public_key": "public",
+                "settings": {"screen_w": 99999},
+                "peers": [{"id": "peer", "name": "Laptop", "public_key": "peer-key"}]
+            }"#,
+        )
+        .unwrap();
+
+        let config = Config::load_or_create_at(path);
+        let peer = config.peer("peer").unwrap();
+        assert_eq!(config.name, "Existing computer");
+        assert_eq!(config.settings.screen_w, 32768);
+        assert_eq!(config.settings.screen_h, 0);
+        assert_eq!(config.settings.downloads, default_downloads());
+        assert_eq!(config.settings.mode, PassMode::Push);
+        assert!(config.settings.clipboard);
+        assert_eq!(peer.placement, None);
+        assert_eq!(peer.placement_revision, 0);
+        assert_eq!(peer.last_addr, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn generated_config_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        Config::load_or_create_at(path.clone());
+        let mode = std::fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

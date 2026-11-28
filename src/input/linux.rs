@@ -1,10 +1,9 @@
-//! Teclado e mouse no Linux (Wayland ou X11): lê os dispositivos em /dev/input, detecta quando
-//! o ponteiro empurra a borda onde está outro computador, e a partir daí manda mouse e teclado
-//! para ele. Do outro lado, recria os eventos com dispositivos virtuais (/dev/uinput).
+//! Capture Linux input through /dev/input on Wayland or X11. Crossing a configured edge
+//! routes mouse and keyboard events to the other computer, where /dev/uinput replays them.
 //!
-//! No Wayland nenhum programa sabe onde está o cursor; por isso o mouse físico é segurado
-//! (EVIOCGRAB) enquanto há outro computador no arranjo e reemitido por um mouse absoluto
-//! virtual: assim a posição é sempre conhecida.
+//! Wayland lacks a global pointer position API for clients. While a peer is in the screen
+//! layout, the backend grabs the physical mouse (EVIOCGRAB) and replays events through
+//! a virtual absolute pointer so it can track the position.
 
 use super::geometry::{entry, step};
 
@@ -48,10 +47,10 @@ const KEY_F12: u16 = 88;
 const KEY_A: u16 = 30;
 
 pub const ABS_MAX: i32 = 65535;
-/// Empurrão contra a borda no modo "Empurrando a borda".
+/// Required overshoot when switching by pushing against the edge.
 pub const PUSH_PX: f64 = 80.0;
 pub const PUSH_WINDOW: Duration = Duration::from_millis(400);
-/// "Travar nos cantos": zona perto das quinas onde o ponteiro não passa.
+/// Corner zone where screen switching is blocked when corner protection is enabled.
 pub const CORNER_PX: f64 = 12.0;
 pub const VIRTUAL_NAME: &str = "Limi virtual";
 
@@ -67,7 +66,7 @@ struct Dev {
     dev: evdev::Device,
     kind: Kind,
     grabbed: bool,
-    // acumulado até o SYN
+    // Accumulate until SYN.
     dx: i32,
     dy: i32,
     wheel: i32,
@@ -113,7 +112,7 @@ impl Focus {
 #[derive(Clone, Debug)]
 struct Remote {
     id: String,
-    /// Borda DESTA tela onde o outro computador está.
+    /// Edge of the local screen where the other computer is placed.
     edge: Edge,
     x: f64,
     y: f64,
@@ -141,11 +140,11 @@ struct Engine {
     want_mouse_grab: bool,
     last_scan: Instant,
     last_perm: Instant,
-    /// Ajustes e dispositivos lidos a cada 300 ms (nada de travas a cada movimento do mouse).
+    /// Refresh settings and devices every 300 ms to avoid locking on each pointer event.
     s: Settings,
     peers: Vec<PeerView>,
     out_tx: Sender<(String, Msg)>,
-    /// Dispositivos que não são mouse nem teclado: não são abertos de novo a cada busca.
+    /// Remember ignored devices to avoid opening them on each scan.
     skipped: HashSet<PathBuf>,
     last_motion: Instant,
 }
@@ -256,7 +255,7 @@ fn make_keyboard() -> std::io::Result<VirtualDevice> {
         .build()
 }
 
-/// Diz se esta sessão tem as permissões de teclado e mouse (grupo input e /dev/uinput).
+/// Check whether the session can read input devices and write to /dev/uinput.
 pub(super) struct Linux;
 
 impl super::InputBackend for Linux {
@@ -291,20 +290,20 @@ fn permission_report() -> (bool, String) {
     }
     let ok = uinput && readable > 0;
     let msg = if ok {
-        "Permitido: o mouse e o teclado podem passar de um computador ao outro.".to_string()
+        "Input access granted. You can share the mouse and keyboard.".to_string()
     } else if total == 0 {
-        "Não encontrei dispositivos de entrada (/dev/input).".to_string()
+        "No input devices found in /dev/input.".to_string()
     } else {
         let mut parts = vec![];
         if readable == 0 {
-            parts.push("ler o mouse e o teclado (grupo input)");
+            parts.push("read the mouse and keyboard (input group)");
         }
         if !uinput {
-            parts.push("criar o mouse e o teclado virtuais (/dev/uinput)");
+            parts.push("create virtual mouse and keyboard devices (/dev/uinput)");
         }
         format!(
-            "Falta permissão para {}. Copiar e colar e arquivos funcionam mesmo assim.",
-            parts.join(" e ")
+            "Permission required to {}. Clipboard and file sharing remain available.",
+            parts.join(" and ")
         )
     };
     (ok, msg)
@@ -327,28 +326,28 @@ if command -v setfacl >/dev/null; then
 fi
 "#;
     match std::process::Command::new("pkexec")
-        .args(["/bin/sh", "-c", script, "limi-permissoes", &uid])
+        .args(["/bin/sh", "-c", script, "limi-permissions", &uid])
         .status()
     {
         Ok(status) if status.success() => {
-            "Permissões atualizadas. O Limi vai verificar os dispositivos de entrada.".into()
+            "Permissions updated. Limi will check for input devices.".into()
         }
-        Ok(_) => "A autorização foi cancelada ou falhou. Verifique as permissões do Linux.".into(),
-        Err(error) => format!("Não foi possível solicitar autorização: {error}"),
+        Ok(_) => "Authorization was canceled or failed. Check your Linux permissions.".into(),
+        Err(error) => format!("Could not request authorization: {error}"),
     }
 }
 
 fn start(core: Arc<Core>) -> Vec<std::thread::JoinHandle<()>> {
     let (tx, rx) = crossbeam_channel::unbounded::<InputCmd>();
     *core.input_tx.lock().unwrap() = Some(tx);
-    // O que chega do outro computador é recriado numa thread própria, que acorda na hora.
+    // Replay incoming input on a dedicated thread.
     let (itx, irx) = crossbeam_channel::bounded::<Msg>(256);
     *core.inject_tx.lock().unwrap() = Some(itx);
     let injector = {
         let core = core.clone();
         std::thread::spawn(move || Injector::new(core).run(irx))
     };
-    // O envio pela rede também tem thread própria: Wi-Fi lento nunca trava o ponteiro daqui.
+    // Send input on a dedicated thread so network delays cannot stall the local pointer.
     let (otx, orx) = crossbeam_channel::bounded::<(String, Msg)>(128);
     let sender = {
         let core = core.clone();
@@ -358,11 +357,11 @@ fn start(core: Arc<Core>) -> Vec<std::thread::JoinHandle<()>> {
         let (ok, msg) = permission_report();
         *core.input_status.lock().unwrap() = msg;
         let pointer = make_pointer()
-            .map_err(|e| core.note(format!("não consegui criar o mouse virtual: {e}")))
+            .map_err(|e| core.note(format!("Could not create the virtual pointer: {e}")))
             .ok();
         core.report_capture(ok && pointer.is_some());
         if pointer.is_some() {
-            core.note("captura de teclado e mouse instalada");
+            core.note("Mouse and keyboard capture started");
         }
         let (w, h) = *core.my_screen.lock().unwrap();
         let monitors = core.my_monitors.lock().unwrap().clone();
@@ -398,8 +397,8 @@ fn start(core: Arc<Core>) -> Vec<std::thread::JoinHandle<()>> {
     vec![capture, injector, sender]
 }
 
-/// Manda o mouse e o teclado. Se a rede atrasou e juntou movimentos, só o último vale
-/// (as posições são absolutas), então nada se acumula.
+/// Forward mouse and keyboard events. Absolute pointer positions allow pending moves
+/// to be coalesced into the latest move.
 fn sender_loop(core: Arc<Core>, rx: Receiver<(String, Msg)>) {
     while let Ok(first) = rx.recv() {
         let mut batch = vec![first];
@@ -416,7 +415,7 @@ fn sender_loop(core: Arc<Core>, rx: Receiver<(String, Msg)>) {
     }
 }
 
-/// Recria aqui o mouse e o teclado de quem está controlando este computador.
+/// Replay input from the computer that currently controls this one.
 struct Injector {
     core: Arc<Core>,
     pointer: Option<VirtualDevice>,
@@ -567,7 +566,7 @@ impl Engine {
         self.bounds
     }
 
-    /// A permissão pode chegar com o programa aberto: tenta de novo sem precisar reabrir.
+    /// Retry while running because the user can grant permission during the session.
     fn retry_permissions(&mut self) {
         let (ok, msg) = permission_report();
         let was_ready = self.core.input_ok.load(Ordering::Relaxed);
@@ -575,12 +574,12 @@ impl Engine {
         if self.pointer.is_none() {
             if let Ok(p) = make_pointer() {
                 self.pointer = Some(p);
-                self.core.note("mouse virtual criado");
+                self.core.note("Virtual pointer created");
             }
         }
         self.core.report_capture(ok && self.pointer.is_some());
         if ok && !was_ready && self.core.input_ok.load(Ordering::Relaxed) {
-            self.core.toast("Permissão de teclado e mouse liberada");
+            self.core.toast("Mouse and keyboard permissions granted");
             self.skipped.clear();
             self.last_scan = Instant::now() - Duration::from_secs(10);
         }
@@ -610,14 +609,14 @@ impl Engine {
                 match open_dev(p.clone()) {
                     Some(d) => {
                         self.core.note(format!(
-                            "dispositivo de entrada: {} ({:?})",
+                            "Input device: {} ({:?})",
                             d.dev.name().unwrap_or("?"),
                             d.kind
                         ));
                         self.devs.push(d);
                     }
                     None => {
-                        // Sem permissão, tenta de novo quando ela chegar; os outros não são abertos de novo.
+                        // Retry permission denials and skip devices that failed for other reasons.
                         if self.core.input_ok.load(Ordering::SeqCst) {
                             self.skipped.insert(p);
                         }
@@ -643,14 +642,14 @@ impl Engine {
         }
     }
 
-    /// Segura o mouse físico só quando há um computador ligado e posto no arranjo.
+    /// Grab the physical mouse only when a connected computer is in the layout.
     fn update_grabs(&mut self) {
         let mouse = self.enabled()
             && self.peers.iter().any(|p| {
                 p.connected && p.input_ready && p.placement.is_some() && p.screen.is_some()
             });
         if mouse && !self.want_mouse_grab {
-            // A posição real é desconhecida: começa no centro e leva o cursor para lá.
+            // The current position is unknown. Move the pointer to the center in this case.
             let (w, h) = self.screen();
             self.x = w / 2.0;
             self.y = h / 2.0;
@@ -706,7 +705,7 @@ impl Engine {
         let mut events = Vec::new();
         let mut dead = Vec::new();
         loop {
-            // Permissões e dispositivos podem mudar com a sessão do Linux aberta.
+            // Permissions and devices can change during the session.
             if self.last_perm.elapsed() > Duration::from_secs(2) {
                 self.last_perm = Instant::now();
                 self.retry_permissions();
@@ -739,7 +738,7 @@ impl Engine {
                 }
                 self.command(cmd);
             }
-            // Espera eventos de qualquer dispositivo (até 8 ms).
+            // Wait up to 8 ms for an event from any device.
             fds.clear();
             fds.extend(self.devs.iter().map(|dev| libc::pollfd {
                 fd: dev.dev.as_raw_fd(),
@@ -792,7 +791,7 @@ impl Engine {
         }
     }
 
-    // ---------- eventos dos dispositivos daqui ----------
+    // Local device events.
 
     fn handle(&mut self, i: usize, ev: InputEvent) {
         let (t, code, value) = (ev.event_type().0, ev.code(), ev.value());
@@ -805,14 +804,14 @@ impl Engine {
                     REL_Y => d.dy += value,
                     REL_WHEEL => d.wheel += value,
                     REL_HWHEEL => d.hwheel += value,
-                    _ => {} // as rodas de alta resolução são ignoradas (a comum basta)
+                    _ => {} // Handle scrolling through standard wheel events.
                 }
             }
             (Kind::Mouse, EV_KEY) | (Kind::Touchpad, EV_KEY)
                 if (BTN_LEFT..=BTN_TASK).contains(&code) =>
             {
                 if kind == Kind::Touchpad && self.focus.remote().is_none() {
-                    return; // o touchpad daqui funciona sozinho
+                    return; // The desktop handles the local touchpad.
                 }
                 self.button(code, value != 0, self.devs[i].grabbed);
             }
@@ -825,7 +824,7 @@ impl Engine {
                 d.hwheel = 0;
                 let grabbed = d.grabbed;
                 if dx != 0 || dy != 0 {
-                    // Aceleração pela velocidade (contagens por ms), igual em mouses de 125 a 1000 Hz.
+                    // Base acceleration on counts per millisecond to account for different polling rates.
                     let dt = (self.last_motion.elapsed().as_secs_f64() * 1000.0).clamp(0.5, 25.0);
                     self.last_motion = Instant::now();
                     let speed = self.s.mouse_speed.clamp(0.2, 4.0) as f64;
@@ -873,7 +872,7 @@ impl Engine {
             return;
         }
         if value == 2 {
-            return; // o outro lado repete sozinho
+            return; // The remote computer handles key repeat.
         }
         let id = self.focus.remote().unwrap().id.clone();
         if down {
@@ -937,7 +936,7 @@ impl Engine {
                     d.touch_start = Some(Instant::now());
                     d.touch_moved = 0.0;
                 } else {
-                    // Toque rápido sem arrastar = clique (só enquanto controla o outro).
+                    // Treat a quick tap as a click only during remote control.
                     let quick = d
                         .touch_start
                         .map(|s| s.elapsed() < Duration::from_millis(180))
@@ -967,7 +966,7 @@ impl Engine {
                 let (Some(lx), Some(ly)) = (lx, ly) else {
                     return;
                 };
-                // Unidades do touchpad em mm, ~4 px por mm (estimado).
+                // Approximate touchpad motion at four pixels per millimeter.
                 let mx = (x - lx) as f64 / d.res_x * 4.0;
                 let my = (y - ly) as f64 / d.res_y * 4.0;
                 d.touch_moved += (mx * mx + my * my).sqrt();
@@ -977,7 +976,7 @@ impl Engine {
                         let steps = (d.scroll_acc / 15.0).trunc();
                         if steps != 0.0 {
                             d.scroll_acc -= steps * 15.0;
-                            // Rolagem natural: dedos para cima descem a página.
+                            // Natural scrolling moves the page down when fingers move up.
                             self.scroll(0, steps as i32, false);
                         }
                     }
@@ -986,21 +985,21 @@ impl Engine {
                 let speed = self.s.mouse_speed.clamp(0.2, 4.0) as f64;
                 let v = (mx * mx + my * my).sqrt();
                 let g = speed * (1.0 + v.min(30.0) / 15.0);
-                // Aqui o touchpad move o cursor sozinho; só acompanhamos (posição estimada).
+                // The touchpad moves the local pointer directly. Track the estimated position.
                 self.motion(mx * g, my * g, false);
             }
             _ => {}
         }
     }
 
-    /// Movimento já em pixels. `emit` = este movimento veio de um mouse segurado.
+    /// Move in pixels. `emit` indicates the motion came from a grabbed mouse.
     fn motion(&mut self, mx: f64, my: f64, emit: bool) {
         if self.focus.remote().is_some() {
             self.remote_motion(mx, my);
             return;
         }
         if let Some((fx, fy)) = self.core.injected_pos.lock().unwrap().take() {
-            // O outro computador mexeu o ponteiro daqui: continua de onde ele deixou.
+            // Continue from the position where the remote computer left the pointer.
             let (w, h) = self.screen();
             self.x = fx as f64 * (w - 1.0);
             self.y = fy as f64 * (h - 1.0);
@@ -1025,8 +1024,8 @@ impl Engine {
         }
     }
 
-    /// Decide se o empurrão nesta borda passa o ponteiro (modo, cantos, Ctrl).
-    /// `along`/`len`: posição ao longo da borda do monitor onde o ponteiro está.
+    /// Decide whether to switch screens based on mode, corner protection, and Ctrl state.
+    /// `along` is the position along the current edge of length `len`.
     fn should_cross(
         &mut self,
         edge: Edge,
@@ -1112,12 +1111,14 @@ impl Engine {
             h: rh,
             mons: rmons,
         });
-        self.core
-            .note(format!("teclado e mouse em {}", self.core.peer_name(&id)));
+        self.core.note(format!(
+            "Mouse and keyboard are controlling {}",
+            self.core.peer_name(&id)
+        ));
         self.update_grabs();
         if self.devs.iter().any(|device| !device.grabbed) {
             self.go_home(true);
-            self.core.toast("O Linux não liberou um dispositivo. Feche outros apps de compartilhamento e tente outra vez.");
+            self.core.toast("Linux could not grant access to an input device. Close other sharing apps and try again.");
         }
     }
 
@@ -1128,7 +1129,7 @@ impl Engine {
         let ((x, y), pressed) = step(&r.mons, r.x, r.y, r.x + mx, r.y + my);
         r.x = x;
         r.y = y;
-        // A borda do outro que encosta nesta tela.
+        // The edge of the remote screen that borders this screen.
         let back = r.edge.opposite();
         let (fx, fy, id) = (
             (r.x / (r.w - 1.0)) as f32,
@@ -1143,7 +1144,7 @@ impl Engine {
         }
     }
 
-    /// Traz o mouse e o teclado de volta para este computador.
+    /// Return mouse and keyboard control to this computer.
     fn go_home(&mut self, tell: bool) {
         let Focus::Remote(r) = std::mem::take(&mut self.focus) else {
             return;
@@ -1171,7 +1172,7 @@ impl Engine {
             _ => r.x / (r.w - 1.0),
         };
         let (x, y) = entry(&self.monitors, r.edge, frac, w, h);
-        // Um pixel para dentro, para não voltar na hora.
+        // Move one pixel inward to avoid switching back immediately.
         let (x, y) = match r.edge {
             Edge::Left => (x + 1.0, y),
             Edge::Right => (x - 1.0, y),
@@ -1185,7 +1186,7 @@ impl Engine {
         self.emit_abs();
         self.core.finish_control(&r.id);
         self.core.note(format!(
-            "teclado e mouse de volta (de {})",
+            "Mouse and keyboard control returned from {}",
             self.core.peer_name(&r.id)
         ));
         self.update_grabs();

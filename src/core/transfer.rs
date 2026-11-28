@@ -2,9 +2,13 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 
-/// Limites da cópia de arquivos pela área de transferência (estimados): acima disso, use Enviar arquivo.
+/// Clipboard file limits. Use Send file for transfers above these limits.
 pub const CLIP_FILES_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub const CLIP_FILES_MAX_COUNT: usize = 5000;
+
+const SENDING: &str = "Sending";
+const RECEIVING: &str = "Receiving";
+const WAITING_FOR_CONFIRMATION: &str = "Waiting for confirmation";
 
 struct ClipBatch {
     dir: PathBuf,
@@ -25,7 +29,7 @@ impl Drop for ClipBatch {
     }
 }
 
-/// Caminho relativo seguro (sem "..", sem raiz) dentro da pasta da cópia.
+/// Validate that a clipboard path is relative and stays inside the staging directory.
 fn safe_rel(name: &str) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for c in std::path::Path::new(name).components() {
@@ -37,16 +41,9 @@ fn safe_rel(name: &str) -> Option<PathBuf> {
     (!out.as_os_str().is_empty()).then_some(out)
 }
 
-fn clip_root() -> PathBuf {
-    dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("limi")
-        .join("area-de-transferencia")
-}
-
 struct IncomingFile {
     name: String,
-    /// Para onde vai quando chegar inteiro (None = pasta de downloads).
+    /// Final destination. None uses the downloads directory.
     dest: Option<PathBuf>,
     clip: bool,
     part: PathBuf,
@@ -65,7 +62,7 @@ fn open_source(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     options.custom_flags(libc::O_NONBLOCK);
     let file = options.open(path)?;
     if !file.metadata()?.is_file() {
-        return Err(std::io::Error::other("selecione um arquivo regular"));
+        return Err(std::io::Error::other("Select a regular file"));
     }
     Ok(file)
 }
@@ -74,9 +71,7 @@ fn ensure_sharing(core: &Core, clipboard_peer: Option<&str>) -> std::io::Result<
     if core.active() && clipboard_peer.is_none_or(|id| core.peer_clipboard(id)) {
         Ok(())
     } else {
-        Err(std::io::Error::other(
-            "compartilhamento pausado ou desativado",
-        ))
+        Err(std::io::Error::other("Sharing is paused or disabled"))
     }
 }
 
@@ -87,11 +82,11 @@ impl Core {
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "arquivo".into());
+                .unwrap_or_else(|| "file".into());
             let peer = core.peer_name(&id);
             let session = core.sessions.lock().unwrap().get(&id).cloned();
             let Some(session) = session else {
-                core.toast(format!("Não foi possível enviar: {peer} não está ligado"));
+                core.toast(format!("Could not send the file. {peer} is disconnected."));
                 return;
             };
             let _transfer = session.transfer.lock().unwrap();
@@ -102,7 +97,7 @@ impl Core {
                 *session.transfer_status.lock().unwrap() = Some(TransferStatus {
                     name: name.clone(),
                     ratio: 0.0,
-                    description: "Enviando".into(),
+                    description: SENDING.into(),
                 });
                 session.writer.send_bulk(&Msg::FileStart {
                     name: name.clone(),
@@ -119,7 +114,7 @@ impl Core {
                         break;
                     }
                     if n as u64 > size.saturating_sub(sent) {
-                        return Err(std::io::Error::other("arquivo mudou durante o envio"));
+                        return Err(std::io::Error::other("The file changed during transfer"));
                     }
                     hasher.update(&buf[..n]);
                     session.writer.send_raw(&buf[..n])?;
@@ -131,11 +126,11 @@ impl Core {
                         } else {
                             sent as f32 / size as f32
                         },
-                        description: "Enviando".into(),
+                        description: SENDING.into(),
                     });
                 }
                 if sent != size {
-                    return Err(std::io::Error::other("arquivo mudou durante o envio"));
+                    return Err(std::io::Error::other("The file changed during transfer"));
                 }
                 let sha: String = hasher
                     .finalize()
@@ -145,31 +140,29 @@ impl Core {
                 *session.transfer_status.lock().unwrap() = Some(TransferStatus {
                     name: name.clone(),
                     ratio: 1.0,
-                    description: "Aguardando confirmação".into(),
+                    description: WAITING_FOR_CONFIRMATION.into(),
                 });
                 session.writer.send_bulk(&Msg::FileEnd { sha256: sha })?;
                 Ok(())
             })();
             match result {
                 Ok(()) => {
-                    core.note(format!(
-                        "{name} enviado para {peer}; esperando a confirmação"
-                    ));
+                    core.note(format!("Sent {name} to {peer}. Waiting for confirmation."));
                 }
                 Err(e) => {
                     *session.transfer_status.lock().unwrap() = None;
                     let _ = session.writer.send_bulk(&Msg::TransferCancel);
-                    core.toast(format!("Não foi possível enviar: {e}"));
+                    core.toast(format!("Could not send the file: {e}"));
                 }
             }
         });
     }
 
-    /// Manda os arquivos copiados aqui para os outros; lá eles ficam prontos para colar numa pasta.
+    /// Send locally copied files so other computers can paste them into a folder.
     pub fn send_clip_files(self: &Arc<Self>, roots: Vec<PathBuf>) {
         let core = self.clone();
         std::thread::spawn(move || {
-            // Lista tudo (pastas inteiras), sem seguir atalhos.
+            // Walk each directory recursively without following symlinks.
             let mut files: Vec<(PathBuf, String, u64)> = vec![];
             let mut dirs_rel: Vec<String> = vec![];
             let mut root_names: Vec<String> = vec![];
@@ -208,7 +201,7 @@ impl Core {
                 return;
             }
             if total > CLIP_FILES_MAX_BYTES || files.len() > CLIP_FILES_MAX_COUNT {
-                core.toast("Arquivos copiados grandes demais para a área de transferência; use Enviar arquivo");
+                core.toast("Copied files exceed the clipboard limit. Use Send file instead.");
                 return;
             }
             let batch = std::time::SystemTime::now()
@@ -218,7 +211,7 @@ impl Core {
             let summary = if root_names.len() == 1 {
                 root_names[0].clone()
             } else {
-                format!("{} itens", root_names.len())
+                format!("{} items", root_names.len())
             };
             let mut sent_to = vec![];
             for id in core
@@ -257,7 +250,9 @@ impl Core {
                                 break;
                             }
                             if n as u64 > size.saturating_sub(sent) {
-                                return Err(std::io::Error::other("arquivo mudou durante o envio"));
+                                return Err(std::io::Error::other(
+                                    "The file changed during transfer",
+                                ));
                             }
                             hasher.update(&buf[..n]);
                             session.writer.send_raw(&buf[..n])?;
@@ -269,11 +264,11 @@ impl Core {
                                 } else {
                                     sent as f32 / *size as f32
                                 },
-                                description: "Enviando".into(),
+                                description: SENDING.into(),
                             });
                         }
                         if sent != *size {
-                            return Err(std::io::Error::other("arquivo mudou durante o envio"));
+                            return Err(std::io::Error::other("The file changed during transfer"));
                         }
                         let sha: String = hasher
                             .finalize()
@@ -286,7 +281,7 @@ impl Core {
                 })();
                 {
                     let mut status = session.transfer_status.lock().unwrap();
-                    if status.as_ref().is_some_and(|s| s.description == "Enviando") {
+                    if status.as_ref().is_some_and(|s| s.description == SENDING) {
                         *status = None;
                     }
                 }
@@ -295,7 +290,7 @@ impl Core {
                     Err(e) => {
                         let _ = session.writer.send_bulk(&Msg::TransferCancel);
                         core.note(format!(
-                            "os arquivos copiados não foram para {}: {e}",
+                            "Could not send copied files to {}: {e}",
                             session.name
                         ));
                     }
@@ -309,7 +304,7 @@ impl Core {
                     at: Instant::now(),
                 });
                 core.note(format!(
-                    "arquivos copiados ({summary}) prontos para colar em {}",
+                    "Copied files ({summary}) are ready to paste on {}",
                     sent_to.join(", ")
                 ));
             }
@@ -366,7 +361,7 @@ fn temp_file(dir: &std::path::Path) -> std::io::Result<(PathBuf, std::fs::File)>
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::AlreadyExists,
-        "sem nome temporário disponível",
+        "No temporary filename available",
     ))
 }
 
@@ -391,23 +386,20 @@ fn publish(part: &std::path::Path, dir: &std::path::Path, name: &str) -> std::io
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::AlreadyExists,
-        "sem nome disponível",
+        "No filename available",
     ))
 }
 
 fn set_receiving(session: &Session, incoming: TransferStatus) {
     let mut status = session.transfer_status.lock().unwrap();
-    if status.as_ref().is_none_or(|s| s.description == "Recebendo") {
+    if status.as_ref().is_none_or(|s| s.description == RECEIVING) {
         *status = Some(incoming);
     }
 }
 
 fn clear_receiving(session: &Session) {
     let mut status = session.transfer_status.lock().unwrap();
-    if status
-        .as_ref()
-        .is_some_and(|s| s.description == "Recebendo")
-    {
+    if status.as_ref().is_some_and(|s| s.description == RECEIVING) {
         *status = None;
     }
 }
@@ -446,17 +438,17 @@ impl TransferReceiver {
         }
         if let Some((_, _, size, got)) = self.discard.as_mut() {
             if data.len() as u64 > size.saturating_sub(*got) {
-                return Err(std::io::Error::other("arquivo excedeu o tamanho anunciado"));
+                return Err(std::io::Error::other("File exceeded its declared size"));
             }
             *got += data.len() as u64;
             return Ok(());
         }
         let Some(f) = self.incoming.as_mut() else {
-            return Err(std::io::Error::other("dados de arquivo inesperados"));
+            return Err(std::io::Error::other("Unexpected file data"));
         };
         if data.len() as u64 > f.size.saturating_sub(f.got) {
             self.incoming = None;
-            return Err(std::io::Error::other("arquivo excedeu o tamanho anunciado"));
+            return Err(std::io::Error::other("File exceeded its declared size"));
         }
         f.file.write_all(data)?;
         f.hasher.update(data);
@@ -470,7 +462,7 @@ impl TransferReceiver {
                 } else {
                     f.got as f32 / f.size as f32
                 },
-                description: "Recebendo".into(),
+                description: RECEIVING.into(),
             },
         );
         Ok(())
@@ -496,18 +488,24 @@ impl TransferReceiver {
                     || self.batch.is_some()
                     || self.rejected_batch
                 {
-                    return Err(std::io::Error::other("transferências sobrepostas"));
+                    return Err(std::io::Error::other("Overlapping transfers"));
                 }
                 if total > CLIP_FILES_MAX_BYTES || count as usize > CLIP_FILES_MAX_COUNT {
-                    return Err(std::io::Error::other("cópia de arquivos excede limite"));
+                    return Err(std::io::Error::other(
+                        "Clipboard files exceed the transfer limit",
+                    ));
                 }
                 if !active || !core.peer_clipboard(&session.id) {
                     self.rejected_batch = true;
                     return Ok(());
                 }
-                let root = clip_root();
-                std::fs::create_dir_all(&root)?;
-                let dir = root.join(format!("{}-{}-{}", batch, std::process::id(), session.id));
+                std::fs::create_dir_all(&core.clipboard_cache)?;
+                let dir = core.clipboard_cache.join(format!(
+                    "{}-{}-{}",
+                    batch,
+                    std::process::id(),
+                    session.id
+                ));
                 std::fs::create_dir(&dir)?;
                 self.batch = Some(ClipBatch {
                     dir: dir.clone(),
@@ -520,8 +518,7 @@ impl TransferReceiver {
                     keep: false,
                 });
                 for d in &dirs {
-                    let rel =
-                        safe_rel(d).ok_or_else(|| std::io::Error::other("caminho inválido"))?;
+                    let rel = safe_rel(d).ok_or_else(|| std::io::Error::other("Invalid path"))?;
                     std::fs::create_dir_all(dir.join(rel))?;
                 }
                 if self
@@ -532,12 +529,12 @@ impl TransferReceiver {
                     .iter()
                     .any(|r| safe_rel(r).is_none())
                 {
-                    return Err(std::io::Error::other("caminho inválido"));
+                    return Err(std::io::Error::other("Invalid path"));
                 }
             }
             Msg::ClipFilesEnd { batch } => {
                 if self.incoming.is_some() || self.discard.is_some() {
-                    return Err(std::io::Error::other("arquivo incompleto"));
+                    return Err(std::io::Error::other("Incomplete file"));
                 }
                 if self.rejected_batch {
                     self.rejected_batch = false;
@@ -549,7 +546,7 @@ impl TransferReceiver {
                 }
                 if let Some(mut b) = self.batch.take() {
                     if b.batch != batch || b.received != b.count || b.bytes != b.total {
-                        return Err(std::io::Error::other("cópia incompleta"));
+                        return Err(std::io::Error::other("Incomplete clipboard transfer"));
                     }
                     let paths: Vec<PathBuf> = b
                         .roots
@@ -561,14 +558,14 @@ impl TransferReceiver {
                         let summary = if b.roots.len() == 1 {
                             b.roots[0].clone()
                         } else {
-                            format!("{} itens", b.roots.len())
+                            format!("{} items", b.roots.len())
                         };
                         let accepted = core
                             .clip_tx
                             .lock()
                             .unwrap()
                             .as_ref()
-                            .is_some_and(|tx| tx.try_send(ClipCmd::SetFiles(paths)).is_ok());
+                            .is_some_and(|tx| tx.try_send(ClipCmd::Files(paths)).is_ok());
                         if !accepted {
                             return Ok(());
                         }
@@ -581,8 +578,8 @@ impl TransferReceiver {
                             at: Instant::now(),
                         });
                         core.toast(format!(
-                            "{} arquivo(s) copiado(s) em {}: cole numa pasta",
-                            b.count, session.name
+                            "Clipboard files from {} are ready to paste.",
+                            session.name
                         ));
                     }
                 }
@@ -592,7 +589,7 @@ impl TransferReceiver {
                     || self.discard.is_some()
                     || (!clip && (self.batch.is_some() || self.rejected_batch))
                 {
-                    return Err(std::io::Error::other("transferências sobrepostas"));
+                    return Err(std::io::Error::other("Overlapping transfers"));
                 }
                 if !active || (clip && (!core.peer_clipboard(&session.id) || self.rejected_batch)) {
                     if clip {
@@ -606,9 +603,11 @@ impl TransferReceiver {
                     let b = self
                         .batch
                         .as_mut()
-                        .ok_or_else(|| std::io::Error::other("cópia ausente"))?;
+                        .ok_or_else(|| std::io::Error::other("Missing clipboard transfer"))?;
                     if b.received >= b.count || size > b.total.saturating_sub(b.bytes) {
-                        return Err(std::io::Error::other("cópia excedeu o tamanho anunciado"));
+                        return Err(std::io::Error::other(
+                            "Clipboard transfer exceeded its declared size",
+                        ));
                     }
                     b.received += 1;
                     b.bytes += size;
@@ -617,13 +616,13 @@ impl TransferReceiver {
                     let b = self
                         .batch
                         .as_ref()
-                        .ok_or_else(|| std::io::Error::other("cópia ausente"))?;
+                        .ok_or_else(|| std::io::Error::other("Missing clipboard transfer"))?;
                     let rel =
-                        safe_rel(&name).ok_or_else(|| std::io::Error::other("caminho inválido"))?;
+                        safe_rel(&name).ok_or_else(|| std::io::Error::other("Invalid path"))?;
                     let dest = b.dir.join(rel);
                     let dir = dest
                         .parent()
-                        .ok_or_else(|| std::io::Error::other("caminho inválido"))?
+                        .ok_or_else(|| std::io::Error::other("Invalid path"))?
                         .to_path_buf();
                     (dir, name, Some(dest))
                 } else {
@@ -631,7 +630,7 @@ impl TransferReceiver {
                         .file_name()
                         .filter(|n| !n.is_empty())
                         .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "arquivo".into());
+                        .unwrap_or_else(|| "file".into());
                     (PathBuf::from(core.settings().downloads), safe, None)
                 };
                 std::fs::create_dir_all(&dir)?;
@@ -641,7 +640,7 @@ impl TransferReceiver {
                     TransferStatus {
                         name: shown.clone(),
                         ratio: 0.0,
-                        description: "Recebendo".into(),
+                        description: RECEIVING.into(),
                     },
                 );
                 self.incoming = Some(IncomingFile {
@@ -671,12 +670,12 @@ impl TransferReceiver {
                 }
                 if let Some((name, clip, size, got)) = self.discard.take() {
                     if size != got {
-                        return Err(std::io::Error::other("arquivo incompleto"));
+                        return Err(std::io::Error::other("Incomplete file"));
                     }
                     let _ = session.writer.send(&Msg::FileAck {
                         name,
                         ok: false,
-                        detail: "transferência desativada".into(),
+                        detail: "File transfers are disabled".into(),
                         clip,
                     });
                     return Ok(());
@@ -684,7 +683,7 @@ impl TransferReceiver {
                 let f = self
                     .incoming
                     .take()
-                    .ok_or_else(|| std::io::Error::other("fim de arquivo inesperado"))?;
+                    .ok_or_else(|| std::io::Error::other("Unexpected end of file"))?;
                 let got_sha: String = f
                     .hasher
                     .clone()
@@ -693,7 +692,9 @@ impl TransferReceiver {
                     .map(|b| format!("{b:02x}"))
                     .collect();
                 let result = if f.got != f.size || got_sha != sha256 {
-                    Err(std::io::Error::other("tamanho ou sha256 diferente"))
+                    Err(std::io::Error::other(
+                        "File size or SHA-256 digest does not match",
+                    ))
                 } else if let Some(dest) = &f.dest {
                     std::fs::hard_link(&f.part, dest).map(|()| dest.clone())
                 } else {
@@ -723,7 +724,7 @@ impl TransferReceiver {
                             at: Instant::now(),
                         });
                         core.toast(format!(
-                            "Chegou um arquivo de {}: {}",
+                            "Received a file from {}: {}",
                             session.name,
                             dest.file_name().unwrap_or_default().to_string_lossy()
                         ));
@@ -742,14 +743,17 @@ impl TransferReceiver {
                 clip,
             } => {
                 if ok && !clip {
-                    core.toast(format!("{name} enviado para {}", session.name));
+                    core.toast(format!("Sent {name} to {}", session.name));
                 } else if !ok {
-                    core.toast(format!("{name} não chegou a {}: {detail}", session.name));
+                    core.toast(format!(
+                        "Could not deliver {name} to {}: {detail}",
+                        session.name
+                    ));
                 }
                 let mut status = session.transfer_status.lock().unwrap();
                 if !clip
                     && status.as_ref().is_some_and(|s| {
-                        s.name == name && s.description == "Aguardando confirmação"
+                        s.name == name && s.description == WAITING_FOR_CONFIRMATION
                     })
                 {
                     *status = None;
@@ -767,18 +771,16 @@ mod tests {
 
     #[test]
     fn publication_never_overwrites_existing_files() {
-        let dir = std::env::temp_dir().join(format!("limi-transfer-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         std::fs::write(dir.join("report.txt"), b"original").unwrap();
-        let (part, mut file) = temp_file(&dir).unwrap();
+        let (part, mut file) = temp_file(dir).unwrap();
         file.write_all(b"new").unwrap();
-        let dest = publish(&part, &dir, "report.txt").unwrap();
+        drop(file);
+        let dest = publish(&part, dir, "report.txt").unwrap();
         assert_eq!(dest.file_name().unwrap(), "report (2).txt");
         assert_eq!(std::fs::read(dir.join("report.txt")).unwrap(), b"original");
         assert_eq!(std::fs::read(dest).unwrap(), b"new");
-        drop(file);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

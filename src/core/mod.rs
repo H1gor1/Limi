@@ -1,5 +1,4 @@
-//! O núcleo: escuta conexões, anuncia e procura dispositivos na rede (mDNS), pareia,
-//! mantém uma sessão criptografada por dispositivo e distribui as mensagens.
+//! Manage LAN discovery, pairing, encrypted peer sessions, and message routing.
 
 use crate::config::{Config, Mon, PeerRecord, Placement};
 use crate::proto::{Msg, Writer};
@@ -26,7 +25,7 @@ pub struct Session {
     pub id: String,
     pub name: String,
     pub writer: Writer,
-    /// Id de quem abriu a conexão (para resolver conexões repetidas).
+    /// Device ID of the connection initiator, used to resolve duplicate sessions.
     pub initiator: String,
     input_ready: AtomicBool,
     transfer: Mutex<()>,
@@ -76,7 +75,7 @@ pub struct PeerView {
     pub input_ready: bool,
 }
 
-/// Comandos para o módulo de entrada (injeção do que chega e avisos).
+/// Commands for the local input backend.
 pub enum InputCmd {
     #[cfg(target_os = "linux")]
     PeerGone(String),
@@ -85,9 +84,9 @@ pub enum InputCmd {
 }
 
 pub enum ClipCmd {
-    SetFiles(Vec<PathBuf>),
-    SetText(String),
-    SetImage(u32, u32, Vec<u8>),
+    Files(Vec<PathBuf>),
+    Text(String),
+    Image(u32, u32, Vec<u8>),
 }
 
 #[derive(Default)]
@@ -102,6 +101,7 @@ enum InputFocus {
 pub struct Core {
     cfg: Mutex<Config>,
     storage: storage::Storage,
+    clipboard_cache: PathBuf,
     pub my_id: String,
     pub port: Mutex<u16>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
@@ -126,14 +126,14 @@ pub struct Core {
     pub log: Mutex<Vec<String>>,
     pub input_tx: Mutex<Option<Sender<InputCmd>>>,
     pub inject_tx: Mutex<Option<Sender<Msg>>>,
-    /// Quem quer tocar o som deste computador.
+    /// Peers listening to audio from this computer.
     pub listeners: Mutex<HashSet<String>>,
     pub audio_tx: Mutex<Option<Sender<Vec<u8>>>>,
-    /// De quem está chegando som agora (e quando chegou o último pedaço).
+    /// Current audio source and the time the last chunk arrived.
     pub audio_from: Mutex<Option<(String, Instant)>>,
-    /// Para quem este computador está mandando o som.
+    /// Peers currently receiving audio from this computer.
     pub audio_to: Mutex<Vec<String>>,
-    /// Última posição posta aqui por quem controla (fração da área de trabalho).
+    /// Latest remote pointer position, normalized to the local desktop.
     #[cfg(target_os = "linux")]
     pub injected_pos: Mutex<Option<(f32, f32)>>,
     pub clip_tx: Mutex<Option<Sender<ClipCmd>>>,
@@ -157,12 +157,21 @@ fn now_hms() -> String {
 
 impl Core {
     pub fn new(cfg: Config) -> Arc<Core> {
+        let clipboard_cache = dirs::cache_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("limi")
+            .join("area-de-transferencia");
+        Self::with_clipboard_cache(cfg, clipboard_cache)
+    }
+
+    pub(crate) fn with_clipboard_cache(cfg: Config, clipboard_cache: PathBuf) -> Arc<Core> {
         let my_id = cfg.id();
         let sharing = AtomicBool::new(!cfg.settings.paused);
         let input_enabled = AtomicBool::new(cfg.settings.input);
         Arc::new(Core {
             cfg: Mutex::new(cfg),
             storage: storage::Storage::start(),
+            clipboard_cache,
             my_id,
             port: Mutex::new(0),
             sessions: Mutex::new(HashMap::new()),
@@ -282,7 +291,7 @@ impl Core {
             .unwrap()
             .peer(id)
             .map(|p| p.name.clone())
-            .unwrap_or_else(|| "o outro computador".into())
+            .unwrap_or_else(|| "the other computer".into())
     }
 
     #[cfg(target_os = "linux")]
@@ -296,7 +305,7 @@ impl Core {
             Some(s) => match s.writer.send(msg) {
                 Ok(()) => true,
                 Err(e) => {
-                    self.note(format!("envio para {} falhou: {e}", s.name));
+                    self.note(format!("Could not send to {}: {e}", s.name));
                     s.writer.shutdown();
                     false
                 }
@@ -383,7 +392,7 @@ impl Core {
         *self.audio_from.lock().unwrap() = None;
     }
 
-    /// Dispositivos ligados que querem o som deste computador.
+    /// Connected peers listening to audio from this computer.
     pub fn audio_targets(&self) -> Vec<String> {
         let sessions = self.sessions.lock().unwrap();
         self.listeners
@@ -419,7 +428,7 @@ impl Core {
         self.set_my_monitors(vec![[0, 0, w as i32, h as i32]]);
     }
 
-    /// Monitores deste computador; a área de trabalho é o retângulo que junta todos.
+    /// Update local monitors and the bounding rectangle that contains them.
     pub fn set_my_monitors(&self, mons: Vec<Mon>) {
         let mons = normalize(mons);
         let (w, h) = bbox(&mons);
@@ -500,7 +509,7 @@ impl Core {
     }
 }
 
-/// Põe a origem no canto de cima à esquerda do conjunto e descarta monitores sem tamanho.
+/// Move the origin to the top-left of the layout and discard monitors without an area.
 pub fn normalize(mons: Vec<Mon>) -> Vec<Mon> {
     let mons: Vec<Mon> = mons
         .into_iter()

@@ -1,5 +1,4 @@
-//! Copiar e colar: olha a área de transferência a cada 500 ms e manda o que mudou aos
-//! dispositivos ligados; põe aqui o que chega deles.
+//! Poll the clipboard every 500 ms, send changes to connected computers, and apply incoming updates.
 
 use crate::config::b64;
 use crate::core::{ClipCmd, ClipInfo, Core};
@@ -21,7 +20,7 @@ pub fn start(core: Arc<Core>) {
         let mut clip = match arboard::Clipboard::new() {
             Ok(c) => c,
             Err(e) => {
-                core.note(format!("área de transferência indisponível: {e}"));
+                core.note(format!("Clipboard unavailable: {e}"));
                 return;
             }
         };
@@ -44,28 +43,26 @@ pub fn start(core: Arc<Core>) {
             .filter(|f| !f.is_empty())
             .map(|f| files_digest(&f));
         loop {
-            // O que chegou dos outros.
+            // Apply incoming clipboard updates.
             while let Ok(cmd) = rx.recv_timeout(Duration::from_millis(POLL_MS)) {
                 match cmd {
-                    ClipCmd::SetFiles(paths) => {
+                    ClipCmd::Files(paths) => {
                         last_files = Some(files_digest(&paths));
                         if let Err(e) = clip.set().file_list(&paths) {
-                            core.note(format!(
-                                "não consegui pôr os arquivos na área de transferência: {e}"
-                            ));
+                            core.note(format!("Could not copy files to the clipboard: {e}"));
                         }
-                        // O texto que o sistema mostra junto (os caminhos) não volta para o outro.
+                        // Record the accompanying path text to prevent sending it back.
                         last_text = clip.get_text().ok().map(|t| digest(t.as_bytes()));
                     }
-                    ClipCmd::SetText(t) => {
+                    ClipCmd::Text(t) => {
                         last_text = Some(digest(t.as_bytes()));
                         if let Err(e) = clip.set_text(t) {
                             core.note(format!(
-                                "não consegui pôr na área de transferência o que chegou: {e}"
+                                "Could not copy received text to the clipboard: {e}"
                             ));
                         }
                     }
-                    ClipCmd::SetImage(w, h, bytes) => {
+                    ClipCmd::Image(w, h, bytes) => {
                         last_image = Some(digest(&bytes));
                         let img = arboard::ImageData {
                             width: w as usize,
@@ -73,9 +70,7 @@ pub fn start(core: Arc<Core>) {
                             bytes: bytes.into(),
                         };
                         if let Err(e) = clip.set_image(img) {
-                            core.note(format!(
-                                "não consegui pôr a imagem na área de transferência: {e}"
-                            ));
+                            core.note(format!("Could not copy the image to the clipboard: {e}"));
                         }
                     }
                 }
@@ -89,7 +84,7 @@ pub fn start(core: Arc<Core>) {
             {
                 continue;
             }
-            // Arquivos copiados no gerenciador de arquivos (vêm antes do texto, que traz só os caminhos).
+            // Check file-manager copies first because the text clipboard only contains their paths.
             if let Ok(files) = clip.get().file_list() {
                 if !files.is_empty() {
                     let d = files_digest(&files);
@@ -106,7 +101,7 @@ pub fn start(core: Arc<Core>) {
                 if Some(d) != last_text && !text.is_empty() {
                     last_text = Some(d);
                     if text.len() > MESSAGE_MAX - 1024 {
-                        core.note("texto copiado grande demais para sincronizar; ignorado");
+                        core.note("Copied text is too large to sync");
                     } else {
                         let summary: String = text.chars().take(80).collect();
                         let n = core.broadcast(&Msg::ClipText { text });
@@ -117,9 +112,7 @@ pub fn start(core: Arc<Core>) {
                                 from: core.my_name(),
                                 at: Instant::now(),
                             });
-                            core.note(format!(
-                                "área de transferência enviada a {n} dispositivo(s)"
-                            ));
+                            core.note(format!("Clipboard sent to {n} paired computers"));
                         }
                     }
                     continue;
@@ -138,13 +131,11 @@ pub fn start(core: Arc<Core>) {
                         {
                             let encoded = b64(&png);
                             if encoded.len() > MESSAGE_MAX - 1024 {
-                                core.note(
-                                    "imagem copiada grande demais para sincronizar; ignorada",
-                                );
+                                core.note("Copied image is too large to sync");
                             } else if core.broadcast(&Msg::ClipImage { w, h, png: encoded }) > 0 {
                                 *core.last_clip.lock().unwrap() = Some(ClipInfo {
                                     kind: "image",
-                                    summary: format!("Imagem {w} × {h}"),
+                                    summary: format!("Image {w} × {h}"),
                                     from: core.my_name(),
                                     at: Instant::now(),
                                 });

@@ -2,8 +2,8 @@
 version: alpha
 name: "Limi"
 description: >-
-  Aplicativo desktop de código aberto que conecta dois computadores para
-  compartilhar mouse, teclado, áudio, arquivos e área de transferência.
+  Desktop application that connects computers to share a mouse, keyboard,
+  audio, files, and clipboard content.
 colors:
   canvas: "#FFFCFA"
   surface: "#FFFFFF"
@@ -75,87 +75,80 @@ rounded:
 
 # Limi
 
-**Dois computadores. Um só mouse e teclado.**
+**Two computers. One mouse and keyboard.**
 
-Limi é uma proposta de nome inspirada em “limiar”, o ponto de passagem entre dois espaços. A ideia corresponde ao gesto principal do produto, mover o cursor de um computador para o outro. É um nome curto que pode conviver com Ethos como marca independente. A disponibilidade do nome para marca, domínio e repositório ainda precisa ser verificada.
+The name Limi comes from *limiar*, Portuguese for “threshold”. It refers to moving the pointer across the edge of a screen into another computer. Each computer remains identifiable by its position on the desk and its connection status.
 
-O app permite usar o mesmo mouse e teclado em dois desktops e compartilhar áudio, arquivos e área de transferência. Cada computador continua identificado pela posição na mesa e pelo estado de conexão.
+## Personality
 
-## Personalidade
+Use a calm, approachable, and clear tone. Guide people through their first connection while keeping everyday actions quick to reach. Use direct language and familiar terms.
 
-A identidade deve transmitir tranquilidade, proximidade e clareza. A interface deve acolher quem conecta os computadores pela primeira vez e continuar rápida para quem usa o app todos os dias. O tom de voz é simples, direto e gentil.
+## Mascot and identity
 
-## Mascote e marca
+The gecko's rounded head, dark teal body, yellow-green markings, and peach background form a friendly silhouette. Its movement across surfaces reflects the pointer crossing between screens.
 
-A marca usa a lagartixa C1, escolhida como referência visual. Sua cabeça arredondada, corpo verde-petróleo, área clara em amarelo-esverdeado e fundo pêssego formam uma figura simples e amigável. A lagartixa sugere movimento entre superfícies, assim como o cursor passa de uma tela para outra.
+- **Primary artwork.** Use the gecko illustration in the [README](README.md) and other spacious placements. The source artwork is in [limi.svg](assets/limi.svg) and the app embeds [limi-brand.png](assets/limi-brand.png).
+- **Application icon.** Keep the silhouette recognizable at 16, 24, 32, and 64 px.
+- **System tray.** Use a simplified icon that reads on light and dark backgrounds. macOS uses a template image so the system can adapt it to the menu bar.
+- **Wordmark.** Balance the Limi name with the gecko and leave clear space around the combination.
 
-A arte usada no aplicativo está em [limi.svg](assets/limi.svg).
+## Visual direction
 
-- **Imagem principal.** Use a arte C1 como referência em apresentações e em espaços amplos do site e do README.
-- **Ícone do aplicativo.** Prepare uma versão própria a partir da personagem escolhida, com silhueta clara em tamanhos pequenos. Verifique o resultado em 16, 24, 32 e 64 px.
-- **Bandeja do sistema.** Prepare uma versão simplificada de uma cor, legível em fundos claros e escuros.
-- **Assinatura.** Combine a marca Limi com a personagem em proporções equilibradas. Use uma margem livre em volta da assinatura.
-- **Arquivos.** A referência C1 é uma imagem raster. Versões vetoriais, ícone de aplicativo e ícone de bandeja precisam ser desenvolvidos a partir dela antes de serem usados no produto.
+Use warm white backgrounds, light surfaces, dark green text, and soft borders. The gecko's teal marks selection, focus, and primary actions. Peach and yellow-green accent illustrations and brand details. Keep the desktop interface compact enough to work comfortably while making connection and sharing status easy to find.
 
-## Direção visual
+## Colors
 
-A base usa branco quente, superfícies claras, texto verde-escuro e contornos suaves. O verde-petróleo do mascote identifica seleção, foco e ações importantes. O pêssego e o amarelo-esverdeado aparecem em ilustrações e detalhes de marca. Mantenha a área de trabalho calma para que o usuário encontre rapidamente os computadores e o estado de compartilhamento.
+| Token | Value | Use |
+| --- | --- | --- |
+| canvas | #FFFCFA | Overall background and large surfaces |
+| surface | #FFFFFF | Window, cards, and fields |
+| surface-muted | #F5F8F4 | Screen map and grouped sections |
+| ink | #203B36 | Headings and primary text |
+| ink-muted | #526963 | Descriptions and secondary information |
+| accent | #176758 | Actions, selection, focus, and gecko silhouette |
+| accent-hover | #105345 | Hover state for links and buttons |
+| selection | #DCEDE5 | Selected computer background |
+| border | #D3E2DB | Dividers and outlines |
+| mascot-light | #E2EF97 | Light markings on the gecko |
+| peach | #F0BFB1 | Main illustration background and decorative details |
+| peach-light | #FBE9E2 | Soft illustration background |
 
-A inspiração do Bear aparece no espaço generoso, na tipografia acolhedora, nos cantos arredondados e nas ilustrações orgânicas. Para o desktop, priorize uma interface compacta o suficiente para configurar dispositivos com conforto.
+Use dark text on peach or pale yellow. Check text and controls in each state, including focus and disabled states. Aim for at least 4.5:1 contrast for regular text and 3:1 against adjacent colors for controls needed to operate the app.
 
-## Cores
+## Typography
 
-| Token | Valor | Uso |
-|---|---|---|
-| canvas | #FFFCFA | Fundo geral do site e superfícies amplas |
-| surface | #FFFFFF | Janela, cartões e campos |
-| surface-muted | #F5F8F4 | Área do mapa e agrupamentos |
-| ink | #203B36 | Títulos e texto principal |
-| ink-muted | #526963 | Descrições e informações secundárias |
-| accent | #176758 | Ações, seleção, foco e silhueta da lagartixa |
-| accent-hover | #105345 | Estado de interação de botões e links |
-| selection | #DCEDE5 | Fundo do computador selecionado |
-| border | #D3E2DB | Divisórias e contornos |
-| mascot-light | #E2EF97 | Região clara da personagem |
-| peach | #F0BFB1 | Fundo da arte C1 e detalhes decorativos |
-| peach-light | #FBE9E2 | Fundo suave de ilustrações |
+Use **Literata** for display headings in web and editorial material. Use **Source Sans 3** for app text, controls, and navigation. Use the system fallbacks listed in the typography tokens.
 
-Use texto escuro sobre pêssego ou amarelo-claro. Verifique contraste de texto e controles em cada estado, incluindo foco e desativado. Para textos normais, adote pelo menos 4,5:1. Para elementos necessários à operação, adote pelo menos 3:1 contra as cores adjacentes.
+On desktop, use 24 px panel titles, 18 px secondary headings, 16 px body text, and 13–14 px labels. Preserve spacing and legibility in dense sections.
 
-## Tipografia
+## Spacing and shape
 
-Use **Literata** em títulos de apresentação no site e em materiais editoriais. Use **Source Sans 3** no aplicativo, em textos, controles e navegação. As fontes devem ter fallback de sistema, conforme os tokens acima.
+Use the 4, 8, 16, 24, and 32 px spacing scale. Use 80 px between web sections. Use an 8 px radius for controls, 16 px for cards, and 24–30 px for showcase frames. Give buttons and fields comfortable hit areas and visible focus.
 
-Na interface desktop, use título de painel de 24 px, títulos secundários de 18 px, texto de 16 px e rótulos de 13 a 14 px. Em áreas com informações densas, preserve espaçamento e legibilidade.
+Pale peach and green shapes can sit behind product screenshots. In the app, use clean backgrounds and separate areas with muted fills or fine borders.
 
-## Espaçamento e formas
+## Components
 
-A escala de espaçamento usa 4, 8, 16, 24 e 32 px. Use 80 px entre seções do site. Controles usam raio de 8 px, cartões de 16 px e janelas de apresentação de 24 a 30 px. Botões e campos devem ter área de interação confortável e foco visível.
+| Component | Treatment |
+| --- | --- |
+| Window | White surface and compact top bar with the app name and navigation. |
+| Primary button | Teal surface, white text, 8 px radius, and an action label. Darken on hover and show focus. |
+| Secondary button | White surface, dark text, and a subtle border. |
+| Field | White surface, visible label, neutral border, and a clear error or focus state. |
+| Screen map | Muted surface with cards showing the relative positions of the computers. |
+| Computer card | Show the name, written connection status, and whether the computer is local. Use a green outline and pale green surface for selection. |
+| Toggle | Label the feature and show its state in text alongside color. |
+| Progress | Show the filename, progress, and transfer result. |
+| Status message | Briefly describe what happened and name the available next action. |
 
-Formas orgânicas em pêssego-claro e verde suave podem aparecer atrás de capturas do produto. Dentro do app, prefira fundos limpos e separação por cor suave ou linha fina.
+## Desktop flows
 
-## Componentes
+1. **Arrange computers.** Show both computers in **My desk**. Dragging the remote card changes its position. Provide keyboard-accessible controls for moving it left, right, above, or below.
+2. **Check connection.** Show the name and connection status of each computer. When the list is empty, show **No computer connected** and **Add computer**.
+3. **Share content.** Offer individual audio and clipboard controls for the selected computer, plus **Send file** with progress and a result.
+4. **Handle disconnection.** Show **Disconnected** and preserve the saved position for reconnection.
+5. **Support keyboard navigation.** Make controls reachable by keyboard and provide a clearly visible focus outline. Communicate status with text or icons alongside color.
 
-| Componente | Tratamento |
-|---|---|
-| Janela | Fundo branco, barra superior curta com nome e acesso às configurações. |
-| Botão principal | Fundo verde-petróleo, texto branco, raio de 8 px e rótulo que descreve a ação. Escureça no hover e mostre foco. |
-| Botão secundário | Fundo branco, texto escuro e contorno discreto. |
-| Campo | Fundo branco, rótulo visível, contorno neutro e indicação clara de erro ou foco. |
-| Mapa de computadores | Região de fundo suave com cartões que representam as posições relativas dos dispositivos. |
-| Cartão de computador | Nome, estado por extenso e identificação do computador local. A seleção usa contorno verde e fundo verde-claro. |
-| Alternância | Controle com rótulo, estado textual e indicação de foco. A cor acompanha o texto. |
-| Progresso | Nome do arquivo, progresso e resultado de transferência. |
-| Mensagem de estado | Texto curto que explica o que aconteceu e apresenta uma ação quando necessária. |
+## Voice and tone
 
-## Tela principal
-
-1. **Organizar computadores.** Mostre o computador local e o outro computador. Arrastar um cartão ajusta a posição relativa. Ofereça opções acessíveis pelo teclado para mover o cartão à esquerda, à direita, acima ou abaixo.
-2. **Conexão.** Mostre o nome e o estado de cada computador. Quando não houver um segundo computador, apresente “Nenhum computador conectado” e a ação “Adicionar computador”.
-3. **Compartilhamento.** Ao selecionar o outro computador, mostre controles individuais para áudio e área de transferência, além da ação “Enviar arquivo”. Informe o progresso, a conclusão e qualquer falha.
-4. **Interrupção.** Mostre “Desconectado” no cartão e preserve a posição configurada para quando a conexão for restabelecida.
-5. **Navegação.** Todos os controles devem ser alcançáveis pelo teclado. Use foco com contorno de 2 px e afastamento de 2 px. Identifique estados com texto e ícones, além de cor.
-
-## Tom de voz
-
-Use frases curtas e verbos de ação. Diga “Adicionar computador”, “Enviar arquivo”, “Conectado” e “Conexão interrompida”. Em erros, explique o ocorrido e apresente uma ação concreta quando houver uma disponível.
+Use short sentences and action verbs. Prefer direct labels such as **Add computer**, **Send file**, **Connected**, and **Connection lost**. Explain errors in plain language and name a concrete next action when one is available.

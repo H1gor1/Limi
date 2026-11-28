@@ -26,14 +26,14 @@ impl Page {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Home => "Visão geral",
-            Self::Screens => "Posição das telas",
-            Self::Devices => "Computadores",
-            Self::Clipboard => "Copiar e colar",
-            Self::Input => "Mouse e teclado",
-            Self::Audio => "Áudio",
-            Self::Files => "Arquivos",
-            Self::General => "Sistema",
+            Self::Home => "Overview",
+            Self::Screens => "Screen layout",
+            Self::Devices => "Computers",
+            Self::Clipboard => "Clipboard",
+            Self::Input => "Mouse and keyboard",
+            Self::Audio => "Audio",
+            Self::Files => "Files",
+            Self::General => "System",
         }
     }
 }
@@ -50,55 +50,52 @@ impl App {
         match page {
             Page::Home => {}
             Page::Screens => {
-                ui.heading("Posição das telas");
-                caption(ui, "Posicione os computadores como estão na sua mesa para mover o cursor entre eles.");
+                ui.heading("Screen layout");
+                caption(ui, "Arrange your computers to match your desk so you can move the pointer between them.");
                 ui.add_space(12.0);
                 let local = self.core.my_name();
                 self.computers(ui, &local, selected_peer);
                 ui.add_space(16.0);
                 card(SURFACE).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    heading(ui, "Dimensões da tela");
+                    heading(ui, "Screen dimensions");
                     let monitors = self.core.my_monitors.lock().unwrap();
                     caption(
                         ui,
-                        format!(
-                            "{} monitor(es) detectado(s) neste computador",
-                            monitors.len()
-                        ),
+                        format!("Detected monitors on this computer: {}", monitors.len()),
                     );
                     drop(monitors);
                     if settings.screen_w > 0 {
                         caption(
                             ui,
                             format!(
-                                "Dimensões configuradas: {} × {} px",
+                                "Configured dimensions: {} × {} px",
                                 settings.screen_w, settings.screen_h
                             ),
                         );
                     } else {
-                        caption(ui, "Dimensões detectadas automaticamente");
+                        caption(ui, "Screen dimensions detected automatically");
                     }
-                    if button(ui, "Ajustar dimensões", false).clicked() {
+                    if button(ui, "Adjust dimensions", false).clicked() {
                         self.settings =
                             Some(settings::Draft::new(&self.core, settings::Edit::Screen));
                     }
                 });
             }
             Page::Devices => {
-                ui.heading("Computadores");
+                ui.heading("Computers");
                 caption(
                     ui,
-                    "Veja seus computadores pareados e escolha com qual compartilhar.",
+                    "View paired computers and choose which one to share with.",
                 );
                 ui.add_space(12.0);
                 card(SURFACE).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     heading(ui, &self.core.my_name());
-                    caption(ui, "Este computador");
+                    caption(ui, "This computer");
                     if peers.is_empty() {
                         ui.separator();
-                        caption(ui, "Nenhum computador conectado");
+                        caption(ui, "No computer connected");
                     }
                     for peer in peers {
                         ui.separator();
@@ -112,12 +109,12 @@ impl App {
                             caption(
                                 ui,
                                 if peer.connected {
-                                    "Conectado"
+                                    "Connected"
                                 } else {
-                                    "Desconectado"
+                                    "Disconnected"
                                 },
                             );
-                            if button(ui, "Remover", false).clicked() {
+                            if button(ui, "Remove", false).clicked() {
                                 self.settings = Some(settings::Draft::new(
                                     &self.core,
                                     settings::Edit::Remove {
@@ -128,36 +125,32 @@ impl App {
                             }
                         });
                         if let Some((w, h)) = peer.screen {
-                            caption(ui, format!("Tela: {w} × {h} px"));
+                            caption(ui, format!("Screen: {w} × {h} px"));
                         }
                     }
                     ui.add_space(8.0);
-                    if button(ui, "Adicionar computador", true).clicked() {
+                    if button(ui, "Add computer", true).clicked() {
                         self.add_computer();
                     }
                 });
             }
             Page::Clipboard | Page::Audio => {
                 let audio = page == Page::Audio;
-                ui.heading(if audio {
-                    "Áudio"
-                } else {
-                    "Área de transferência"
-                });
+                ui.heading(if audio { "Audio" } else { "Clipboard" });
                 caption(
                     ui,
                     if audio {
-                        "Ouça neste computador o áudio do computador selecionado."
+                        "Play audio from the selected computer on this computer."
                     } else {
-                        "Compartilhe conteúdo copiado entre seus computadores."
+                        "Share copied content between your computers."
                     },
                 );
                 ui.add_space(12.0);
                 card(SURFACE).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let Some(peer) = selected_peer else {
-                        caption(ui, "Adicione um computador para começar a compartilhar.");
-                        if button(ui, "Adicionar computador", true).clicked() {
+                        caption(ui, "Add a computer to start sharing.");
+                        if button(ui, "Add computer", true).clicked() {
                             self.add_computer();
                         }
                         return;
@@ -166,17 +159,14 @@ impl App {
                     caption(
                         ui,
                         if peer.connected {
-                            "Conectado"
+                            "Connected"
                         } else {
-                            "Desconectado"
+                            "Disconnected"
                         },
                     );
                     ui.separator();
                     if audio && !crate::audio::supported() {
-                        caption(
-                            ui,
-                            "O compartilhamento de áudio está disponível na versão para Linux.",
-                        );
+                        caption(ui, "Audio sharing is available on Linux.");
                         return;
                     }
                     let on = if audio {
@@ -187,9 +177,9 @@ impl App {
                     if feature(
                         ui,
                         if audio {
-                            "Compartilhar áudio"
+                            "Share audio"
                         } else {
-                            "Sincronizar área de transferência"
+                            "Sync clipboard"
                         },
                         on,
                         peer.connected && !settings.paused && (!audio || crate::audio::supported()),
@@ -204,7 +194,7 @@ impl App {
                         });
                     }
                     if settings.paused {
-                        caption(ui, "Retome o compartilhamento para alterar esta opção.");
+                        caption(ui, "Resume sharing to change this setting.");
                     }
                     if audio {
                         let incoming = self.core.audio_from.lock().unwrap().clone();
@@ -212,9 +202,9 @@ impl App {
                         if let Some((name, _)) = incoming.filter(|(_, received)| {
                             received.elapsed() < std::time::Duration::from_secs(2)
                         }) {
-                            caption(ui, format!("Reproduzindo áudio de {name}"));
+                            caption(ui, format!("Playing audio from {name}"));
                         } else if !outgoing.is_empty() {
-                            caption(ui, format!("Enviando áudio para {}", outgoing.join(", ")));
+                            caption(ui, format!("Sending audio to {}", outgoing.join(", ")));
                         }
                         let mut volume = settings.audio_volume;
                         if ui
@@ -227,14 +217,14 @@ impl App {
                         }
                     } else if let Some(info) = self.core.last_clip.lock().unwrap().clone() {
                         let content = if info.kind == "text" {
-                            "Texto"
+                            "Text"
                         } else {
                             &info.summary
                         };
                         caption(
                             ui,
                             format!(
-                                "Última sincronização: {content} · {} · há {} s",
+                                "Last sync: {content} · {} · {} s ago",
                                 info.from,
                                 info.at.elapsed().as_secs()
                             ),
@@ -243,8 +233,8 @@ impl App {
                 });
             }
             Page::Input => {
-                ui.heading("Mouse e teclado");
-                caption(ui, "Escolha como o ponteiro passa de uma tela para outra.");
+                ui.heading("Mouse and keyboard");
+                caption(ui, "Choose how the pointer moves between screens.");
                 ui.add_space(12.0);
                 card(SURFACE).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -252,12 +242,12 @@ impl App {
                         caption(ui, crate::input::permission_report().1);
                         return;
                     }
-                    if feature(ui, "Compartilhar mouse e teclado", settings.input, true) {
+                    if feature(ui, "Share mouse and keyboard", settings.input, true) {
                         let value = !settings.input;
                         self.enqueue(move |core| core.update_settings(|s| s.input = value));
                     }
                     ui.separator();
-                    ui.label("Modo de passagem");
+                    ui.label("Switching mode");
                     let mut mode = settings.mode;
                     egui::ComboBox::from_id_salt("detail-pass-mode")
                         .selected_text(mode_label(mode))
@@ -271,16 +261,14 @@ impl App {
                     }
                     let mut corners = settings.corners;
                     if ui
-                        .checkbox(&mut corners, "Evitar passagem nos cantos")
+                        .checkbox(&mut corners, "Prevent switching at screen corners")
                         .changed()
                     {
                         self.enqueue(move |core| core.update_settings(|s| s.corners = corners));
                     }
                     let mut speed = settings.mouse_speed;
                     if ui
-                        .add(
-                            egui::Slider::new(&mut speed, 0.3..=3.0).text("Velocidade do ponteiro"),
-                        )
+                        .add(egui::Slider::new(&mut speed, 0.3..=3.0).text("Pointer speed"))
                         .changed()
                     {
                         self.enqueue(move |core| core.update_settings(|s| s.mouse_speed = speed));
@@ -288,19 +276,19 @@ impl App {
                     if !self.core.input_ok.load(Ordering::Relaxed) {
                         ui.separator();
                         ui.colored_label(WARNING, self.core.input_status.lock().unwrap().clone());
-                        if button(ui, "Ver permissões", false).clicked() {
+                        if button(ui, "View permissions", false).clicked() {
                             self.settings = Some(settings::Draft::new(
                                 &self.core,
                                 settings::Edit::Permissions,
                             ));
                         }
                     }
-                    caption(ui, "Ctrl + Alt + F12 traz o mouse e teclado de volta.");
+                    caption(ui, "Press Ctrl + Alt + F12 to regain local control.");
                 });
             }
             Page::Files => {
-                ui.heading("Arquivos");
-                caption(ui, "Envie arquivos e acompanhe a transferência.");
+                ui.heading("Files");
+                caption(ui, "Send files and track transfer progress.");
                 ui.add_space(12.0);
                 card(SURFACE).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -309,9 +297,9 @@ impl App {
                         caption(
                             ui,
                             if peer.connected {
-                                "Conectado"
+                                "Connected"
                             } else {
-                                "Desconectado"
+                                "Disconnected"
                             },
                         );
                         let response = ui
@@ -321,9 +309,9 @@ impl App {
                                     button(
                                         ui,
                                         if self.choosing {
-                                            "Escolhendo arquivo…"
+                                            "Choosing a file…"
                                         } else {
-                                            "Enviar arquivo"
+                                            "Send file"
                                         },
                                         true,
                                     )
@@ -339,36 +327,36 @@ impl App {
                                 egui::ProgressBar::new(progress.ratio).text(progress.description),
                             );
                         } else {
-                            caption(ui, "Você também pode soltar um arquivo na janela.");
+                            caption(ui, "You can also drop a file into this window.");
                         }
                     } else {
-                        caption(ui, "Adicione um computador para enviar arquivos.");
+                        caption(ui, "Add a computer to send files.");
                     }
                     ui.separator();
-                    heading(ui, "Arquivos recebidos");
+                    heading(ui, "Received files");
                     caption(ui, &settings.downloads);
-                    if button(ui, "Abrir pasta de arquivos", false).clicked() {
+                    if button(ui, "Open folder", false).clicked() {
                         self.open_downloads(settings);
                     }
-                    if button(ui, "Alterar pasta", false).clicked() {
+                    if button(ui, "Change folder", false).clicked() {
                         self.settings =
                             Some(settings::Draft::new(&self.core, settings::Edit::Downloads));
                     }
                 });
             }
             Page::General => {
-                ui.heading("Geral");
+                ui.heading("General");
                 ui.add_space(12.0);
                 card(SOFT).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     heading(ui, &self.core.my_name());
-                    caption(ui, "Nome exibido aos computadores pareados");
-                    if button(ui, "Editar nome", false).clicked() {
+                    caption(ui, "Name shown to paired computers");
+                    if button(ui, "Edit name", false).clicked() {
                         self.settings =
                             Some(settings::Draft::new(&self.core, settings::Edit::Name));
                     }
                     ui.separator();
-                    heading(ui, "Diagnóstico");
+                    heading(ui, "Diagnostics");
                     caption(
                         ui,
                         format!(
@@ -377,11 +365,8 @@ impl App {
                             std::env::consts::OS
                         ),
                     );
-                    caption(
-                        ui,
-                        format!("Porta TCP: {}", *self.core.port.lock().unwrap()),
-                    );
-                    ui.collapsing("Registro da sessão", |ui| {
+                    caption(ui, format!("TCP port: {}", *self.core.port.lock().unwrap()));
+                    ui.collapsing("Session log", |ui| {
                         let entries = self
                             .core
                             .log
@@ -404,8 +389,8 @@ impl App {
 
 fn mode_label(mode: PassMode) -> &'static str {
     match mode {
-        PassMode::Push => "Ao empurrar a borda",
-        PassMode::Touch => "Ao encostar na borda",
-        PassMode::Ctrl => "Ao encostar segurando Ctrl",
+        PassMode::Push => "Push against the edge",
+        PassMode::Touch => "Touch the edge",
+        PassMode::Ctrl => "Hold Ctrl and touch the edge",
     }
 }

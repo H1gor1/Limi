@@ -44,3 +44,27 @@ impl Storage {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopping_flushes_the_latest_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut config = Config::load_or_create_at(path.clone());
+        let storage = Storage::start();
+
+        config.name = "Previous name".into();
+        storage.submit(&config);
+        config.name = "Latest name".into();
+        config.settings.paused = true;
+        storage.submit(&config);
+        storage.stop();
+
+        let reloaded = Config::load_or_create_at(path);
+        assert_eq!(reloaded.name, "Latest name");
+        assert!(reloaded.settings.paused);
+    }
+}

@@ -1,4 +1,4 @@
-//! Estratégia de entrada do sistema. O backend possui seus dispositivos e seus atores.
+//! Platform input backends own their devices and workers.
 
 #[cfg(target_os = "linux")]
 mod geometry;
@@ -29,11 +29,11 @@ impl InputBackend for Platform {
     fn permission_report() -> (bool, String) {
         (
             false,
-            "Compartilhamento de mouse e teclado ainda não está disponível neste sistema.".into(),
+            "Mouse and keyboard sharing is available on Linux.".into(),
         )
     }
     fn grant_permissions() -> String {
-        "Compartilhamento de mouse e teclado ainda não está disponível neste sistema.".into()
+        "Mouse and keyboard sharing is available on Linux.".into()
     }
 }
 

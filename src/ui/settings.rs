@@ -52,37 +52,55 @@ impl Draft {
         let popup = Modal::new(egui::Id::new("settings")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 80.0).clamp(280.0, 430.0));
             let title = match &self.edit {
-                Edit::Name => "Nome deste computador",
-                Edit::Screen => "Dimensões da tela",
-                Edit::Downloads => "Pasta de arquivos recebidos",
-                Edit::Permissions => "Permissões de mouse e teclado",
-                Edit::Remove { .. } => "Remover computador",
+                Edit::Name => "This computer's name",
+                Edit::Screen => "Screen dimensions",
+                Edit::Downloads => "Received files folder",
+                Edit::Permissions => "Mouse and keyboard permissions",
+                Edit::Remove { .. } => "Remove computer",
             };
             ui.heading(title);
             match &self.edit {
-                Edit::Name => { field(ui, "Nome", &mut self.first, 360.0); }
+                Edit::Name => {
+                    field(ui, "Name", &mut self.first, 360.0);
+                }
                 Edit::Screen => {
-                    caption(ui, "Deixe os dois campos vazios para usar a detecção automática.");
+                    caption(
+                        ui,
+                        "Leave both fields blank to detect the dimensions automatically.",
+                    );
                     ui.horizontal_wrapped(|ui| {
-                        field(ui, "Largura (px)", &mut self.first, 100.0);
-                        field(ui, "Altura (px)", &mut self.second, 100.0);
+                        field(ui, "Width (px)", &mut self.first, 100.0);
+                        field(ui, "Height (px)", &mut self.second, 100.0);
                     });
                 }
-                Edit::Downloads => { field(ui, "Caminho da pasta", &mut self.first, 360.0); }
+                Edit::Downloads => {
+                    field(ui, "Folder path", &mut self.first, 360.0);
+                }
                 Edit::Permissions => {
                     let status = core.input_status.lock().unwrap().clone();
                     ui.label(status);
                     if !core.input_ok.load(std::sync::atomic::Ordering::Relaxed) {
-                        caption(ui, "A liberação dá à sessão local acesso aos dispositivos de entrada do Linux.");
-                        if ui.add_enabled_ui(self.granting.is_none(), |ui| button(ui, "Liberar mouse e teclado", true)).inner.clicked() {
+                        caption(
+                            ui,
+                            "This gives your local session access to Linux input devices.",
+                        );
+                        if ui
+                            .add_enabled_ui(self.granting.is_none(), |ui| {
+                                button(ui, "Grant input permissions", true)
+                            })
+                            .inner
+                            .clicked()
+                        {
                             let (tx, rx) = crossbeam_channel::bounded(1);
                             self.granting = Some(rx);
-                            std::thread::spawn(move || { let _ = tx.send(crate::input::grant_permissions()); });
+                            std::thread::spawn(move || {
+                                let _ = tx.send(crate::input::grant_permissions());
+                            });
                         }
                     }
                 }
                 Edit::Remove { name, .. } => {
-                    ui.label(format!("{name} precisará ser pareado novamente para compartilhar."));
+                    ui.label(format!("Pair with {name} again to resume sharing with it."));
                 }
             }
             if let Some(notice) = &self.notice {
@@ -91,12 +109,17 @@ impl Draft {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 if matches!(self.edit, Edit::Permissions) {
-                    return button(ui, "Fechar", false).clicked();
+                    return button(ui, "Close", false).clicked();
                 }
-                let cancel = button(ui, "Cancelar", false).clicked();
-                let label = if matches!(self.edit, Edit::Remove { .. }) { "Remover pareamento" } else { "Salvar" };
+                let cancel = button(ui, "Cancel", false).clicked();
+                let label = if matches!(self.edit, Edit::Remove { .. }) {
+                    "Unpair"
+                } else {
+                    "Save"
+                };
                 cancel || (button(ui, label, true).clicked() && self.save(work))
-            }).inner
+            })
+            .inner
         });
         popup.inner || popup.should_close()
     }
@@ -106,7 +129,7 @@ impl Draft {
             Edit::Name => {
                 let name = self.first.trim().to_owned();
                 if name.is_empty() || name.chars().count() > 80 {
-                    self.notice = Some("Informe um nome de 1 a 80 caracteres.".into());
+                    self.notice = Some("Enter a name between 1 and 80 characters long.".into());
                     return false;
                 }
                 Box::new(move |core| core.rename(name))
@@ -121,7 +144,7 @@ impl Draft {
                         .filter(|(w, h)| (320..=32768).contains(w) && (240..=32768).contains(h)),
                 };
                 let Some((width, height)) = dimensions else {
-                    self.notice = Some("Informe dimensões entre 320 × 240 e 32768 × 32768 px ou deixe os campos vazios.".into());
+                    self.notice = Some("Enter dimensions from 320 × 240 to 32768 × 32768 px, or leave both fields blank.".into());
                     return false;
                 };
                 Box::new(move |core| {
@@ -135,7 +158,7 @@ impl Draft {
                         let monitors = crate::detect_monitors();
                         if monitors.is_empty() {
                             core.toast(
-                                "A detecção automática de tela está indisponível nesta sessão.",
+                                "Automatic screen detection is unavailable in this session.",
                             );
                         } else {
                             core.set_my_monitors(monitors);
@@ -159,7 +182,7 @@ impl Draft {
             Edit::Permissions => return true,
         };
         if work.try_send(action).is_err() {
-            self.notice = Some("O Limi está ocupado. Tente mais uma vez.".into());
+            self.notice = Some("Limi is busy. Try again.".into());
             return false;
         }
         true

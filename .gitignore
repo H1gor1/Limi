@@ -1,10 +1,11 @@
-# Build do Rust
+# Rust build output
 /target/
 
-# Dados locais (contém chave privada do dispositivo)
+# Local device state and private keys
 config.json
+.limi-config-*.tmp
 
-# Ferramentas/editor
+# Editor and OS files
 /.claude/
 .idea/
 .vscode/

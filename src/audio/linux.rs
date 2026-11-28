@@ -1,7 +1,6 @@
-//! Som: o computador que tem o fone ou as caixas liga "Tocar aqui o som dos outros"; os outros
-//! gravam o que estão tocando (o "monitor" da saída de som, pelo PulseAudio ou PipeWire) e mandam
-//! em pedaços de 20 ms pelo canal criptografado. Quem recebe toca com pouco atraso: se a rede
-//! juntou pedaços, os mais velhos são descartados para o som não ficar para trás.
+//! Capture system audio from the output monitor through PulseAudio or PipeWire and send
+//! 20 ms chunks over the encrypted channel. The receiver drops stale chunks to keep
+//! playback latency low.
 
 use crate::core::Core;
 use crate::proto::Msg;
@@ -17,9 +16,9 @@ pub const CHANNELS: u16 = 2;
 pub const CHUNK_MS: u32 = 20;
 pub const CHUNK_BYTES: usize =
     (RATE as usize) * (CHANNELS as usize) * 2 * (CHUNK_MS as usize) / 1000;
-/// Mais que isso esperando para tocar (6 pedaços = 120 ms) e os mais velhos são descartados.
+/// Drop older chunks if more than 120 ms of audio is waiting for playback.
 pub const MAX_BACKLOG: usize = 6;
-/// Atraso pedido ao servidor de som ao tocar.
+/// Requested playback latency for the sound server.
 pub const PLAY_LATENCY_MS: u32 = 60;
 
 fn spawn_capture() -> Option<Child> {
@@ -76,7 +75,7 @@ fn spawn_player() -> Option<(Child, ChildStdin)> {
                 format!("--channels={CHANNELS}"),
                 format!("--latency-msec={PLAY_LATENCY_MS}"),
                 "--client-name=Limi".into(),
-                "--stream-name=Som do outro computador".into(),
+                "--stream-name=Remote computer audio".into(),
             ],
         ),
         (
@@ -142,7 +141,7 @@ fn player_loop(core: Arc<Core>, rx: Receiver<Vec<u8>>) {
     while !core.stopping() {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(mut chunk) => {
-                // Atrasou? Pula para o mais recente.
+                // Skip to the most recent chunk when playback falls behind.
                 while rx.len() >= MAX_BACKLOG / 2 {
                     if let Ok(c) = rx.try_recv() {
                         chunk = c;
@@ -160,7 +159,7 @@ fn player_loop(core: Arc<Core>, rx: Receiver<Vec<u8>>) {
                     player = spawn_player();
                     if player.is_none() {
                         last_fail = Instant::now();
-                        core.note("som: não encontrei pacat nem pw-play para tocar o som");
+                        core.note("audio: playback requires pacat or pw-play");
                     }
                 }
                 let Some((_, stdin)) = player.as_mut() else {
@@ -184,7 +183,7 @@ fn player_loop(core: Arc<Core>, rx: Receiver<Vec<u8>>) {
                 }
             }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
-                // Sem som chegando: fecha o tocador (abre de novo quando voltar).
+                // Stop the player while no audio is arriving.
                 if let Some((mut c, _)) = player.take() {
                     let _ = c.kill();
                     let _ = c.wait();
@@ -207,7 +206,7 @@ fn capture_loop(core: Arc<Core>) {
         std::thread::sleep(Duration::from_millis(250));
         let paused = core.settings().paused;
         let targets = if paused { vec![] } else { core.audio_targets() };
-        // A gravação terminou sozinha?
+        // Check whether the capture process exited.
         if let Some(c) = cap.as_mut() {
             if let Ok(Some(_)) = c.try_wait() {
                 cap = None;
@@ -241,13 +240,11 @@ fn capture_loop(core: Arc<Core>) {
                             }
                         }
                     });
-                    core.note("som: mandando o som deste computador");
+                    core.note("audio: streaming this computer's audio");
                 }
                 None => {
                     last_fail = Instant::now();
-                    core.note(
-                        "som: não encontrei parec nem pw-record para gravar o som deste computador",
-                    );
+                    core.note("audio: capture requires parec or pw-record");
                 }
             }
         }
