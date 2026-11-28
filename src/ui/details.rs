@@ -466,10 +466,8 @@ impl App {
                         }
                         UpdateState::Ready { version } => {
                             ui.label(
-                                RichText::new(format!(
-                                    "Limi {version} is downloaded and ready."
-                                ))
-                                .font(semibold(16.0)),
+                                RichText::new(format!("Limi {version} is downloaded and ready."))
+                                    .font(semibold(16.0)),
                             );
                             if button(ui, "Restart to update", true).clicked() {
                                 self.restart_to_update(ui.ctx());

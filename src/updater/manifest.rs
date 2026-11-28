@@ -87,8 +87,7 @@ pub fn parse_semver(raw: &str) -> Result<semver::Version, String> {
         .strip_prefix('v')
         .or_else(|| trimmed.strip_prefix('V'))
         .unwrap_or(trimmed);
-    semver::Version::parse(normalized)
-        .map_err(|e| format!("Invalid version string {raw:?}: {e}"))
+    semver::Version::parse(normalized).map_err(|e| format!("Invalid version string {raw:?}: {e}"))
 }
 
 pub fn is_newer_version(remote: &str, current: &str) -> Result<bool, String> {
@@ -100,7 +99,10 @@ pub(crate) fn validate_sha256(hex: &str) -> bool {
 }
 
 pub(crate) fn extract_host(url: &str, allow_local_http: bool) -> Result<String, String> {
-    if url.chars().any(|c| c.is_ascii_control() || c.is_whitespace()) {
+    if url
+        .chars()
+        .any(|c| c.is_ascii_control() || c.is_whitespace())
+    {
         return Err("Update URL contains invalid whitespace or control characters.".into());
     }
     let (is_http, rest) = if let Some(rest) = url.strip_prefix("https://") {
@@ -285,9 +287,12 @@ mod tests {
     fn parses_valid_manifest_and_compares_semver() {
         let sha = "a".repeat(64);
         let bytes = sample_manifest_json(1, "limi.example.com", &sha);
-        let manifest =
-            parse_and_validate(&bytes, "https://limi.example.com/updates/latest.json", false)
-                .expect("valid manifest");
+        let manifest = parse_and_validate(
+            &bytes,
+            "https://limi.example.com/updates/latest.json",
+            false,
+        )
+        .expect("valid manifest");
         assert_eq!(manifest.version, "0.2.0");
         assert_eq!(
             manifest.updates["macos-universal"].format,

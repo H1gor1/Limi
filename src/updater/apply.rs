@@ -1,6 +1,4 @@
-use super::manifest::{
-    http_agent, validate_sha256, UpdateAsset, UpdateFormat, MAX_UPDATE_BYTES,
-};
+use super::manifest::{http_agent, validate_sha256, UpdateAsset, UpdateFormat, MAX_UPDATE_BYTES};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -192,8 +190,8 @@ pub(crate) fn hex_lower(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
-    let file = std::fs::File::open(path)
-        .map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+    let file =
+        std::fs::File::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
     let mut reader = BufReader::new(file);
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
@@ -328,7 +326,10 @@ pub fn download_and_stage(
             UpdateFormat::Appimage => "AppImage",
             UpdateFormat::AppTarGz => "app.tar.gz",
         };
-        let staged_name = format!("limi-update-{}.{ext}", sanitize_version_for_filename(version));
+        let staged_name = format!(
+            "limi-update-{}.{ext}",
+            sanitize_version_for_filename(version)
+        );
         let staged_path = staged_dir.join(staged_name);
         if let Ok(entries) = std::fs::read_dir(&staged_dir) {
             for entry in entries.flatten() {
@@ -433,7 +434,12 @@ fn process_tar_gz(archive_path: &Path, extract_to: Option<&Path>) -> Result<(), 
             .map_err(|e| format!("Invalid path in update archive: {e}"))?
             .into_owned();
         let rel_path = normalize_rel_path(&raw_path)?;
-        if rel_path.components().next().and_then(|c| c.as_os_str().to_str()) != Some("Limi.app") {
+        if rel_path
+            .components()
+            .next()
+            .and_then(|c| c.as_os_str().to_str())
+            != Some("Limi.app")
+        {
             return Err("Update archive contains entries outside Limi.app.".into());
         }
         let kind = entry.header().entry_type();
@@ -483,10 +489,10 @@ fn process_tar_gz(archive_path: &Path, extract_to: Option<&Path>) -> Result<(), 
                     .ok_or_else(|| "Symlink entry missing target.".to_owned())?
                     .into_owned();
                 validate_symlink_target(&rel_path, &link_target)?;
-                if let Some(dest_root) = extract_to {
+                if let Some(_dest_root) = extract_to {
                     #[cfg(unix)]
                     {
-                        let dest = dest_root.join(&rel_path);
+                        let dest = _dest_root.join(&rel_path);
                         if let Some(parent) = dest.parent() {
                             std::fs::create_dir_all(parent)
                                 .map_err(|e| format!("Could not create symlink folder: {e}"))?;
@@ -775,7 +781,12 @@ mod tests {
         // Escaping symlink
         let symlink_escape = dir.path().join("symlink.tar.gz");
         let symlink_bytes = make_tar_gz(vec![
-            ("Limi.app/Contents/MacOS/limi", EntryType::Regular, b"bin", None),
+            (
+                "Limi.app/Contents/MacOS/limi",
+                EntryType::Regular,
+                b"bin",
+                None,
+            ),
             (
                 "Limi.app/Contents/evil_link",
                 EntryType::Symlink,

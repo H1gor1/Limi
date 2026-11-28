@@ -49,7 +49,9 @@ fn validate_https_url(url: &str) -> std::io::Result<()> {
     if !url.starts_with("https://")
         || url.len() <= "https://".len()
         || url["https://".len()..].starts_with('/')
-        || url.chars().any(|c| c.is_ascii_control() || c.is_whitespace())
+        || url
+            .chars()
+            .any(|c| c.is_ascii_control() || c.is_whitespace())
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,

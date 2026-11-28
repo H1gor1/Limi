@@ -11,21 +11,20 @@ fn main() {
             println!("cargo:rustc-link-arg-bin=limi=-Xlinker");
             println!("cargo:rustc-link-arg-bin=limi={argument}");
         }
-        return;
-    }
-
-    #[cfg(target_os = "windows")]
-    if target_os == "windows" {
-        let icon = "packaging/windows/limi.ico";
-        println!("cargo:rerun-if-changed={icon}");
-        let mut res = winresource::WindowsResource::new();
-        res.set_icon(icon);
-        res.set("ProductName", "Limi");
-        res.set(
-            "FileDescription",
-            "Share a mouse, keyboard, audio, files, and clipboard between computers",
-        );
-        res.set("OriginalFilename", "limi.exe");
-        res.compile().expect("embed Windows resources");
+    } else {
+        #[cfg(target_os = "windows")]
+        if target_os == "windows" {
+            let icon = "packaging/windows/limi.ico";
+            println!("cargo:rerun-if-changed={icon}");
+            let mut res = winresource::WindowsResource::new();
+            res.set_icon(icon);
+            res.set("ProductName", "Limi");
+            res.set(
+                "FileDescription",
+                "Share a mouse, keyboard, audio, files, and clipboard between computers",
+            );
+            res.set("OriginalFilename", "limi.exe");
+            res.compile().expect("embed Windows resources");
+        }
     }
 }
