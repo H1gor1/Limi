@@ -40,6 +40,18 @@ On Linux, Limi uses the desktop's OpenGL stack and integrates with Wayland or X1
 
 The Linux tray needs a panel that supports StatusNotifierItem. For GNOME, enable the [AppIndicator and KStatusNotifierItem extension](https://extensions.gnome.org/extension/615/appindicator-support/). The window's **Actions** menu also offers quick controls.
 
+Linux packages should install `packaging/linux/share/applications/limi.desktop` into the XDG applications directory and `packaging/linux/share/icons/hicolor/512x512/apps/limi.png` into the matching hicolor icon directory. The desktop entry name and icon name match the window app ID (`limi`) so Wayland task managers can associate the window with Limi.
+
+When running a release build directly from a checkout, register it in your desktop's app menu with `desktop-file-install`. Run these commands from the repository root after building.
+
+```sh
+limi_data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 packaging/linux/share/icons/hicolor/512x512/apps/limi.png \
+  "$limi_data_dir/icons/hicolor/512x512/apps/limi.png"
+desktop-file-install --dir="$limi_data_dir/applications" --set-key=Exec \
+  --set-value="\"$PWD/target/release/limi\"" packaging/linux/share/applications/limi.desktop
+```
+
 On macOS, allow Limi under **Privacy & Security** in **Accessibility** and **Input Monitoring**, then reopen it. macOS asks for system audio recording permission the first time Limi captures sound. On Windows, applications running with elevated privileges can reject input from a non-elevated Limi session.
 
 ## Pair and share
