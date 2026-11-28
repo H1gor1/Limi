@@ -58,9 +58,9 @@ pub fn detect_monitors() -> Vec<config::Mon> {
     mons
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn detect_monitors() -> Vec<config::Mon> {
-    Vec::new()
+    input::monitors()
 }
 
 fn main() -> eframe::Result<()> {

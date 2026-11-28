@@ -14,8 +14,8 @@ Limi connects computers on the same local network. Move the pointer across arran
 | --- | --- | --- | --- |
 | Pairing, clipboard, and file transfers | Yes | Yes | Yes |
 | System menu | StatusNotifierItem tray | Notification area | Menu bar |
-| Mouse and keyboard sharing | Wayland and X11 | — | — |
-| System audio sharing | PulseAudio or PipeWire | — | — |
+| Mouse and keyboard sharing | Wayland and X11 | Win32 | Quartz with Accessibility and Input Monitoring access |
+| System audio sharing | PulseAudio or PipeWire | WASAPI | Core Audio (capture requires macOS 14.2+) |
 
 ## Build and run
 
@@ -40,12 +40,16 @@ On Linux, Limi uses the desktop's OpenGL stack and integrates with Wayland or X1
 
 The Linux tray needs a panel that supports StatusNotifierItem. For GNOME, enable the [AppIndicator and KStatusNotifierItem extension](https://extensions.gnome.org/extension/615/appindicator-support/). The window's **Actions** menu also offers quick controls.
 
+On macOS, allow Limi under **Privacy & Security** in **Accessibility** and **Input Monitoring**, then reopen it. macOS asks for system audio recording permission the first time Limi captures sound. On Windows, applications running with elevated privileges can reject input from a non-elevated Limi session.
+
 ## Pair and share
 
 1. Connect both computers to the same local network and open **Add computer** on each one. If discovery fails, enter the address shown in the other computer's pairing dialog.
 2. Confirm the six-digit code on both computers after checking that it matches.
-3. On Linux, arrange your computers in **My desk** → **Screen layout**. Check **Settings** → **Mouse and keyboard** for input permissions on both computers. Press **Ctrl + Alt + F12** to regain local control.
+3. Arrange your computers in **My desk** → **Screen layout**. Check **Settings** → **Mouse and keyboard** for input permissions on each computer. Press **Ctrl + Alt + F12** (**Control + Option + F12** on macOS) to regain local control.
 4. Use **Sharing** to manage the clipboard and audio or to send files. Received files go to the system Downloads folder by default.
+
+Computers running Linux, Windows, and macOS can pair with each other. To switch between two paired computers from the same mouse and keyboard, arrange them on different edges of your local screen.
 
 Automatic discovery uses mDNS on UDP **5353**. Peer sessions use TCP **47821** by default. If that port is busy, Limi uses an available port. Open **Settings** → **System** → **Diagnostics** to check the listener port and session log. For manual pairing on a different port, enter the address as `IP:port`. If a pairing was created before the current protocol, remove it on both computers and pair again.
 
@@ -59,7 +63,7 @@ cargo test --locked --all-targets
 cargo run --locked -- --selftest target/local-selftest
 ```
 
-The headless self-test starts two cores over loopback and checks encrypted pairing, simulated input focus, screen layout, and clipboard and file transfers. It writes its artifacts into a unique subdirectory of the supplied path. On Linux, it also checks audio requests between peers. Set `LIMI_SELFTEST_AUDIO=1` on Linux to exercise capture and playback using the host's audio server.
+The headless self-test starts two cores over loopback and checks encrypted pairing, simulated input focus, screen layout, clipboard and file transfers, and audio frame delivery. It writes its artifacts into a unique subdirectory of the supplied path. Set `LIMI_SELFTEST_AUDIO=1` to also exercise the host's audio integration in an interactive desktop session.
 
 Configuration is stored in the OS user configuration directory under `limi/config.json`. Set `LIMI_HOME` to a separate directory for an isolated development identity. The configuration includes a private device key. See the [contribution guide](CONTRIBUTING.md) for validation and reporting, and [AGENTS.md](AGENTS.md) for the source map and implementation constraints.
 

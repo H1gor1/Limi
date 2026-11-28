@@ -69,7 +69,6 @@ impl Core {
         self.take_back();
     }
 
-    #[cfg(target_os = "linux")]
     pub fn begin_control(&self, id: &str) -> bool {
         let mut focus = self.focus.lock().unwrap();
         if !self.input_ready() || !matches!(*focus, InputFocus::Local) {
@@ -79,7 +78,6 @@ impl Core {
         true
     }
 
-    #[cfg(target_os = "linux")]
     pub fn finish_control(&self, id: &str) {
         let mut focus = self.focus.lock().unwrap();
         if matches!(&*focus, InputFocus::Sending(peer) if peer == id) {
@@ -90,7 +88,6 @@ impl Core {
     pub fn input_focus(&self) -> Option<(String, bool)> {
         match &*self.focus.lock().unwrap() {
             InputFocus::Local => None,
-            #[cfg(target_os = "linux")]
             InputFocus::Sending(id) => Some((id.clone(), true)),
             InputFocus::Receiving(id) => Some((id.clone(), false)),
         }
@@ -102,7 +99,7 @@ impl Core {
             if peer.is_none_or(|peer| peer == owner) {
                 let owner = owner.clone();
                 if let Some(tx) = self.inject_tx.lock().unwrap().as_ref() {
-                    let _ = tx.send(Msg::Leave);
+                    let _ = tx.try_send(Msg::Leave);
                 }
                 *focus = InputFocus::Local;
                 return Some(owner);
@@ -121,10 +118,14 @@ impl Core {
             return Ok(());
         };
         let mine = matches!(&*focus, InputFocus::Receiving(owner) if owner == &session.id);
+        // Leave must fit even when the backend falls behind. All producers use
+        // this lock, so the last slot stays available to release held input.
+        let room = tx.capacity().is_none_or(|capacity| tx.len() + 1 < capacity);
         match msg {
             Msg::Enter { .. } => {
                 if self.input_ready()
                     && matches!(*focus, InputFocus::Local)
+                    && room
                     && tx.try_send(msg).is_ok()
                 {
                     *focus = InputFocus::Receiving(session.id.clone());
@@ -133,13 +134,13 @@ impl Core {
                 }
             }
             Msg::Leave if mine => {
-                let _ = tx.send(Msg::Leave);
+                let _ = tx.try_send(Msg::Leave);
                 *focus = InputFocus::Local;
             }
             _ if mine && self.input_ready() => {
                 let motion = matches!(msg, Msg::Move { .. });
-                if tx.try_send(msg).is_err() && !motion {
-                    let _ = tx.send(Msg::Leave);
+                if (!room || tx.try_send(msg).is_err()) && !motion {
+                    let _ = tx.try_send(Msg::Leave);
                     *focus = InputFocus::Local;
                     session.writer.send(&Msg::InputRejected)?;
                 }

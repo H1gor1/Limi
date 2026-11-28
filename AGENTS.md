@@ -9,15 +9,15 @@ Limi is a Rust desktop application built with eframe and egui. Read the [README]
 | `src/ui/` and `src/tray.rs` | Desktop pages, pairing and settings dialogs, native tray actions |
 | `src/core/network.rs` and `src/core/pairing.rs` | mDNS, session setup, trust checks, and pairing state |
 | `src/proto.rs` | Serialized messages, Noise XX handshake, and encrypted frame transport |
-| `src/core/focus.rs` and `src/input/` | Input ownership and release, monitor geometry, Linux capture and injection |
+| `src/core/focus.rs` and `src/input/` | Input ownership and release, monitor geometry, native capture and injection |
 | `src/config.rs` and `src/core/storage.rs` | Device identity, preferences, paired peers, and background persistence |
 | `src/clip.rs` and `src/core/transfer.rs` | OS clipboard integration, file staging, checksums, and delivery |
-| `src/audio/` and `src/platform.rs` | Linux audio, native file picking, and opening folders |
+| `src/audio/` and `src/platform.rs` | System audio, native file picking, and opening folders |
 | `src/selftest.rs` | Headless, two-peer smoke test over loopback |
 
 ## Implementation constraints
 
-- Preserve platform guards for Linux-only input and audio. Keep the GUI responsive by running network, filesystem, and platform work away from the egui update thread.
+- Preserve platform guards for native input and audio. Keep the GUI responsive by running network, filesystem, and platform work away from the egui update thread.
 - Treat serialized config keys, protocol message tags, and mDNS properties as compatibility contracts. Update tests and document the pairing or migration implications when a change affects them.
 - Preserve peer identity verification, message and transfer bounds, path validation, and safe publication of received files.
 - Keep unit tests independent of the display session, host clipboard, real input devices, and user configuration. Use temporary directories for state. Use the self-test to verify behavior across a real encrypted session.

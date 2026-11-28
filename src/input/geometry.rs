@@ -4,8 +4,8 @@ fn mon_box(m: &Mon) -> (f64, f64, f64, f64) {
     (
         m[0] as f64,
         m[1] as f64,
-        (m[0] + m[2] - 1) as f64,
-        (m[1] + m[3] - 1) as f64,
+        f64::from(m[0]) + f64::from(m[2]) - 1.0,
+        f64::from(m[1]) + f64::from(m[3]) - 1.0,
     )
 }
 
