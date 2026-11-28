@@ -18,16 +18,19 @@ use evdev::{
     AbsInfo, AbsoluteAxisCode, AttributeSet, InputEvent, KeyCode, RelativeAxisCode, UinputAbsSetup,
 };
 use std::collections::HashSet;
+use std::ffi::CString;
 use std::os::fd::AsRawFd;
-use std::path::PathBuf;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const EV_SYN: u16 = 0;
 const EV_KEY: u16 = 1;
 const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
+const SYN_REPORT: u16 = 0;
 const REL_X: u16 = 0;
 const REL_Y: u16 = 1;
 const REL_HWHEEL: u16 = 6;
@@ -68,6 +71,8 @@ struct Dev {
     dy: i32,
     wheel: i32,
     hwheel: i32,
+    // Timestamp of this device's previous mouse motion report.
+    last_motion: Option<SystemTime>,
     // touchpad
     res_x: f64,
     res_y: f64,
@@ -143,7 +148,6 @@ struct Engine {
     out_tx: Sender<(String, Msg)>,
     /// Remember ignored devices to avoid opening them on each scan.
     skipped: HashSet<PathBuf>,
-    last_motion: Instant,
 }
 
 fn classify(dev: &evdev::Device) -> Option<Kind> {
@@ -179,6 +183,21 @@ fn classify(dev: &evdev::Device) -> Option<Kind> {
     None
 }
 
+/// Milliseconds between two mouse reports, bounded for the first report and clock changes.
+fn report_interval_ms(previous: Option<SystemTime>, at: SystemTime) -> f64 {
+    previous
+        .and_then(|previous| at.duration_since(previous).ok())
+        .map_or(25.0, |dt| dt.as_secs_f64() * 1000.0)
+        .clamp(0.5, 25.0)
+}
+
+/// Pointer gain from counts per millisecond, which accounts for different polling rates.
+fn mouse_gain(speed: f32, dx: i32, dy: i32, dt_ms: f64) -> f64 {
+    let speed = f64::from(speed.clamp(0.2, 4.0));
+    let v = f64::from(dx).hypot(f64::from(dy)) / dt_ms;
+    speed * (0.8 + 0.35 * v.min(6.0))
+}
+
 fn open_dev(path: PathBuf) -> Option<Dev> {
     let dev = evdev::Device::open(&path).ok()?;
     let kind = classify(&dev)?;
@@ -209,6 +228,7 @@ fn open_dev(path: PathBuf) -> Option<Dev> {
         dy: 0,
         wheel: 0,
         hwheel: 0,
+        last_motion: None,
         res_x,
         res_y,
         tx: None,
@@ -267,24 +287,35 @@ impl super::InputBackend for Linux {
     }
 }
 
-fn permission_report() -> (bool, String) {
-    let uinput = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/uinput")
-        .is_ok();
+/// Check permissions without creating an evdev descriptor. Closing a descriptor
+/// can wait in the kernel and stall the capture loop.
+fn can_access(path: &Path, mode: libc::c_int) -> bool {
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    unsafe { libc::access(path.as_ptr(), mode) == 0 }
+}
+
+/// Count `event*` nodes in `dir` and how many of them this user can read.
+fn readable_event_nodes(dir: &Path) -> (usize, usize) {
     let mut readable = 0;
     let mut total = 0;
-    if let Ok(rd) = std::fs::read_dir("/dev/input") {
+    if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with("event") {
+            if e.file_name().to_string_lossy().starts_with("event") {
                 total += 1;
-                if std::fs::File::open(e.path()).is_ok() {
+                if can_access(&e.path(), libc::R_OK) {
                     readable += 1;
                 }
             }
         }
     }
+    (readable, total)
+}
+
+fn permission_report() -> (bool, String) {
+    let uinput = can_access(Path::new("/dev/uinput"), libc::W_OK);
+    let (readable, total) = readable_event_nodes(Path::new("/dev/input"));
     let ok = uinput && readable > 0;
     let msg = if ok {
         "Input access granted. You can share the mouse and keyboard.".to_string()
@@ -387,7 +418,6 @@ fn start(core: Arc<Core>) -> Vec<std::thread::JoinHandle<()>> {
             peers,
             out_tx: otx,
             skipped: HashSet::new(),
-            last_motion: Instant::now(),
         };
         eng.run(rx);
     });
@@ -794,7 +824,7 @@ impl Engine {
                 }
                 self.button(code, value != 0, self.devs[i].grabbed);
             }
-            (Kind::Mouse, EV_SYN) => {
+            (Kind::Mouse, EV_SYN) if code == SYN_REPORT => {
                 let d = &mut self.devs[i];
                 let (dx, dy, wh, hw) = (d.dx, d.dy, d.wheel, d.hwheel);
                 d.dx = 0;
@@ -803,12 +833,10 @@ impl Engine {
                 d.hwheel = 0;
                 let grabbed = d.grabbed;
                 if dx != 0 || dy != 0 {
-                    // Base acceleration on counts per millisecond to account for different polling rates.
-                    let dt = (self.last_motion.elapsed().as_secs_f64() * 1000.0).clamp(0.5, 25.0);
-                    self.last_motion = Instant::now();
-                    let speed = self.s.mouse_speed.clamp(0.2, 4.0) as f64;
-                    let v = f64::from(dx).hypot(f64::from(dy)) / dt;
-                    let g = speed * (0.8 + 0.35 * v.min(6.0));
+                    // Use the kernel report time so a backlog read in one batch keeps its speed.
+                    let at = ev.timestamp();
+                    let dt = report_interval_ms(d.last_motion.replace(at), at);
+                    let g = mouse_gain(self.s.mouse_speed, dx, dy, dt);
                     self.motion(dx as f64 * g, dy as f64 * g, grabbed);
                 }
                 if wh != 0 || hw != 0 {
@@ -1169,5 +1197,78 @@ impl Engine {
             self.core.peer_name(&r.id)
         ));
         self.update_grabs();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn permission_probe_never_opens_device_nodes() {
+        let dir = tempfile::tempdir().unwrap();
+        // Opening a FIFO for reading blocks until a writer appears, so an open-based probe hangs.
+        let fifo = CString::new(dir.path().join("event0").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        std::fs::write(dir.path().join("event1"), b"").unwrap();
+        std::fs::write(dir.path().join("mouse0"), b"").unwrap();
+        let locked = dir.path().join("event2");
+        std::fs::write(&locked, b"").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let path = dir.path().to_path_buf();
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = tx.send(readable_event_nodes(&path));
+        });
+        let (readable, total) = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the permission probe opened a device node");
+        assert_eq!(total, 3);
+        // Root bypasses file modes, so the locked node is readable there.
+        let root = unsafe { libc::getuid() } == 0;
+        assert_eq!(readable, if root { 3 } else { 2 });
+    }
+
+    #[test]
+    fn backlog_keeps_the_speed_of_its_reports() {
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let mut previous = Some(start);
+        // A 1000 Hz mouse reports 3 counts every millisecond. After a stall, the loop reads
+        // these reports in one batch, but their kernel timestamps remain 1 ms apart.
+        for n in 1..=20 {
+            let at = start + Duration::from_millis(n);
+            let dt = report_interval_ms(previous, at);
+            previous = Some(at);
+            assert_eq!(dt, 1.0);
+            assert_eq!(mouse_gain(1.0, 3, 0, dt), mouse_gain(1.0, 3, 0, 1.0));
+        }
+        // Measuring time at processing would have treated the batch as near-instant reports.
+        assert!(mouse_gain(1.0, 3, 0, 0.5) > mouse_gain(1.0, 3, 0, 1.0));
+    }
+
+    #[test]
+    fn report_interval_is_bounded() {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        assert_eq!(report_interval_ms(None, at), 25.0);
+        assert_eq!(report_interval_ms(Some(at), at), 0.5);
+        assert_eq!(
+            report_interval_ms(Some(at), at + Duration::from_secs(3)),
+            25.0
+        );
+        // A wall-clock step backwards behaves like the first report.
+        assert_eq!(
+            report_interval_ms(Some(at + Duration::from_secs(1)), at),
+            25.0
+        );
+    }
+
+    #[test]
+    fn mouse_gain_matches_the_previous_curve() {
+        assert!((mouse_gain(1.0, 0, 0, 1.0) - 0.8).abs() < 1e-9);
+        assert!((mouse_gain(1.0, 3, 4, 1.0) - (0.8 + 0.35 * 5.0)).abs() < 1e-9);
+        assert!((mouse_gain(1.0, 300, 0, 1.0) - (0.8 + 0.35 * 6.0)).abs() < 1e-9);
+        assert!((mouse_gain(10.0, 0, 0, 1.0) - 4.0 * 0.8).abs() < 1e-9);
     }
 }

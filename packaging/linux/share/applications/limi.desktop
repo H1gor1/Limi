@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Limi
+Comment=Share a mouse, keyboard, audio, files, and clipboard between computers
+Exec=limi
+Icon=limi
+Terminal=false
+Categories=Utility;
+StartupWMClass=limi
