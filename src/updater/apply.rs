@@ -548,6 +548,35 @@ pub fn default_relaunch(format: &UpdateFormat, target_path: &Path) -> Result<(),
         .map_err(|e| format!("Updated Limi, but could not relaunch automatically: {e}"))
 }
 
+fn copy_and_sync(src: &Path, dst: &Path, executable: bool) -> Result<(), String> {
+    let mut reader =
+        std::fs::File::open(src).map_err(|e| format!("Could not open {}: {e}", src.display()))?;
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if executable {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o755);
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    let mut writer = options
+        .open(dst)
+        .map_err(|e| format!("Could not write {}: {e}", dst.display()))?;
+    std::io::copy(&mut reader, &mut writer)
+        .map_err(|e| format!("Could not copy to {}: {e}", dst.display()))?;
+    #[cfg(unix)]
+    if executable {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dst, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("Could not mark {} executable: {e}", dst.display()))?;
+    }
+    writer
+        .sync_all()
+        .map_err(|e| format!("Could not sync {}: {e}", dst.display()))?;
+    Ok(())
+}
+
 pub fn apply_pending_at<F>(
     updates_dir: &Path,
     relaunch: bool,
@@ -579,19 +608,7 @@ where
         UpdateFormat::Appimage => {
             let tmp = parent.join(format!(".limi-update-{pid}.AppImage"));
             let copy_res = (|| -> Result<(), String> {
-                std::fs::copy(&pending.staged_path, &tmp)
-                    .map_err(|e| format!("Could not copy updated AppImage: {e}"))?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
-                        .map_err(|e| format!("Could not mark AppImage executable: {e}"))?;
-                }
-                let f = std::fs::File::open(&tmp)
-                    .map_err(|e| format!("Could not sync updated AppImage: {e}"))?;
-                f.sync_all()
-                    .map_err(|e| format!("Could not sync updated AppImage: {e}"))?;
-                drop(f);
+                copy_and_sync(&pending.staged_path, &tmp, true)?;
                 std::fs::rename(&tmp, &pending.target_path)
                     .map_err(|e| format!("Could not replace AppImage: {e}"))?;
                 Ok(())
@@ -606,13 +623,7 @@ where
             let backup = backup_path_for(&pending.target_path)
                 .ok_or_else(|| "Could not determine backup path for executable.".to_owned())?;
             let swap_res = (|| -> Result<(), String> {
-                std::fs::copy(&pending.staged_path, &tmp)
-                    .map_err(|e| format!("Could not copy updated executable: {e}"))?;
-                let f = std::fs::File::open(&tmp)
-                    .map_err(|e| format!("Could not sync updated executable: {e}"))?;
-                f.sync_all()
-                    .map_err(|e| format!("Could not sync updated executable: {e}"))?;
-                drop(f);
+                copy_and_sync(&pending.staged_path, &tmp, false)?;
                 let _ = std::fs::remove_file(&backup);
                 let moved_existing = if pending.target_path.exists() {
                     std::fs::rename(&pending.target_path, &backup)
