@@ -1,0 +1,38 @@
+[package]
+name = "limi"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+
+[[bin]]
+name = "limi"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui = "0.33"
+snow = { version = "0.10", default-features = false, features = ["default-resolver-crypto"] }
+mdns-sd = "0.13"
+arboard = { version = "3", features = ["wayland-data-control", "image-data"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+blake2 = "0.10"
+rand = "0.8"
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["png"] }
+base64 = "0.22"
+crossbeam-channel = "0.5"
+gethostname = "1"
+if-addrs = "0.13"
+libc = "0.2"
+tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
+
+[profile.release]
+opt-level = 2
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+rfd = "0.15"
