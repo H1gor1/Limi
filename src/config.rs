@@ -63,6 +63,7 @@ pub struct Settings {
     pub audio_peer: Option<String>,
     pub clipboard_peers: std::collections::HashMap<String, bool>,
     pub audio_volume: f32,
+    pub auto_check_updates: bool,
 }
 
 impl Default for Settings {
@@ -81,6 +82,7 @@ impl Default for Settings {
             audio_peer: None,
             clipboard_peers: std::collections::HashMap::new(),
             audio_volume: 1.0,
+            auto_check_updates: true,
         }
     }
 }
@@ -298,6 +300,7 @@ mod tests {
         assert_eq!(config.settings.downloads, default_downloads());
         assert_eq!(config.settings.mode, PassMode::Push);
         assert!(config.settings.clipboard);
+        assert!(config.settings.auto_check_updates);
         assert_eq!(peer.placement, None);
         assert_eq!(peer.placement_revision, 0);
         assert_eq!(peer.last_addr, None);

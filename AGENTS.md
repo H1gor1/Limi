@@ -12,8 +12,10 @@ Limi is a Rust desktop application built with eframe and egui. Read the [README]
 | `src/core/focus.rs` and `src/input/` | Input ownership and release, monitor geometry, native capture and injection |
 | `src/config.rs` and `src/core/storage.rs` | Device identity, preferences, paired peers, and background persistence |
 | `src/clip.rs` and `src/core/transfer.rs` | OS clipboard integration, file staging, checksums, and delivery |
-| `src/audio/` and `src/platform.rs` | System audio, native file picking, and opening folders |
+| `src/audio/` and `src/platform.rs` | System audio, native file picking, opening folders, and HTTPS links |
+| `src/updater/` | Release manifest checks, SHA-256 verification, and restart-to-apply updates |
 | `src/selftest.rs` | Headless, two-peer smoke test over loopback |
+| `packaging/` and `.github/workflows/` | Installers (`.exe`, `.AppImage`, `.dmg`), manifest generation, and CI/release workflows |
 
 ## Implementation constraints
 

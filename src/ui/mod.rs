@@ -9,10 +9,12 @@ mod theme;
 use crate::config::{Placement, Settings};
 use crate::core::{Core, PeerView};
 use crate::tray::{Action, Tray};
+use crate::updater::{UpdateState, Updater};
 use crossbeam_channel::{bounded, Receiver, Sender};
 use details::Page;
 use egui::{Align, ColorImage, Context, Frame, Layout, Margin, RichText, TextureHandle, Ui};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::*;
@@ -21,6 +23,8 @@ type Work = Box<dyn FnOnce(&Arc<Core>) + Send>;
 
 pub struct App {
     core: Arc<Core>,
+    updater: Arc<Updater>,
+    relaunch: Arc<AtomicBool>,
     work: Sender<Work>,
     worker: Option<std::thread::JoinHandle<()>>,
     brand: TextureHandle,
@@ -37,6 +41,8 @@ pub struct App {
     screenshot: Option<PathBuf>,
     screenshot_requested: bool,
     screen_known: bool,
+    update_banner_dismissed: bool,
+    auto_check_started: bool,
 }
 
 impl App {
@@ -45,6 +51,8 @@ impl App {
         core: Arc<Core>,
         screenshot: Option<PathBuf>,
         screen_known: bool,
+        updater: Arc<Updater>,
+        relaunch: Arc<AtomicBool>,
     ) -> Self {
         setup(&cc.egui_ctx);
         let brand = texture(
@@ -64,6 +72,8 @@ impl App {
         });
         Self {
             core,
+            updater,
+            relaunch,
             work,
             worker: Some(worker),
             brand,
@@ -80,6 +90,8 @@ impl App {
             screenshot,
             screenshot_requested: false,
             screen_known,
+            update_banner_dismissed: false,
+            auto_check_started: false,
         }
     }
 
@@ -208,6 +220,7 @@ impl App {
     }
 
     fn activity(&mut self, ui: &mut Ui) {
+        self.update_banner(ui);
         if let Some((id, sending)) = self.core.input_focus() {
             let name = self.core.peer_name(&id);
             ui.horizontal_wrapped(|ui| {
@@ -230,6 +243,85 @@ impl App {
                 caption(ui, notice);
                 ui.add_space(8.0);
             }
+        }
+    }
+
+    fn restart_to_update(&self, ctx: &Context) {
+        self.relaunch.store(true, Ordering::Release);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    fn open_release_page(&mut self, url: &str) {
+        if let Err(error) = crate::platform::open_url(url) {
+            self.notify(format!("Could not open the download page: {error}"));
+        }
+    }
+
+    fn update_banner(&mut self, ui: &mut Ui) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        match self.updater.state() {
+            UpdateState::Available(release) if !self.update_banner_dismissed => {
+                card(SELECTION).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!("Limi {} is available.", release.version))
+                                .font(semibold(15.0)),
+                        );
+                        if release.can_self_update {
+                            if button(ui, "Download update", true).clicked() {
+                                self.updater.download_in_background(ui.ctx().clone());
+                            }
+                        } else if button(ui, "Open download page", true).clicked() {
+                            self.open_release_page(&release.release_url);
+                        }
+                        if button(ui, "Later", false).clicked() {
+                            self.update_banner_dismissed = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+            }
+            UpdateState::Downloading {
+                version,
+                downloaded,
+                total,
+            } => {
+                card(SOFT).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let ratio = total
+                        .filter(|t| *t > 0)
+                        .map_or(0.0, |t| (downloaded as f32 / t as f32).clamp(0.0, 1.0));
+                    ui.label(format!("Downloading Limi {version}…"));
+                    ui.add(
+                        egui::ProgressBar::new(ratio)
+                            .text(format_bytes_progress(downloaded, total)),
+                    );
+                });
+                ui.add_space(8.0);
+            }
+            UpdateState::Ready { version } => {
+                card(SELECTION).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!("Limi {version} is ready to install."))
+                                .font(semibold(15.0)),
+                        );
+                        if button(ui, "Restart to update", true).clicked() {
+                            self.restart_to_update(ui.ctx());
+                        }
+                    });
+                    caption(
+                        ui,
+                        "Also applies automatically the next time you quit and reopen Limi.",
+                    );
+                });
+                ui.add_space(8.0);
+            }
+            _ => {}
         }
     }
 
@@ -304,6 +396,17 @@ impl eframe::App for App {
 
         let peers = self.core.peers();
         let settings = self.core.settings();
+        if self.screenshot.is_none() && !self.auto_check_started {
+            self.auto_check_started = true;
+            if settings.auto_check_updates && matches!(self.updater.state(), UpdateState::Idle) {
+                let updater = Arc::clone(&self.updater);
+                let ctx_clone = ctx.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    updater.check_in_background(ctx_clone);
+                });
+            }
+        }
         egui::TopBottomPanel::top("limi-header")
             .frame(
                 Frame::new()
@@ -403,6 +506,14 @@ fn feature(ui: &mut Ui, title: &str, on: bool, enabled: bool) -> bool {
         });
     });
     changed
+}
+
+pub(super) fn format_bytes_progress(downloaded: u64, total: Option<u64>) -> String {
+    let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
+    match total {
+        Some(total) if total > 0 => format!("{:.1} / {:.1} MB", mb(downloaded), mb(total)),
+        _ => format!("{:.1} MB", mb(downloaded)),
+    }
 }
 
 fn open_window(ctx: &Context) {
