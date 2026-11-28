@@ -1,0 +1,301 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.0). Defaults to v<Cargo.toml version>.'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark GitHub release as a prerelease'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: '1.90.0' # Keep in sync with rust-version in Cargo.toml.
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      update_url: ${{ steps.meta.outputs.update_url }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Validate tag and version
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+          VAR_UPDATE_URL: ${{ vars.LIMI_UPDATE_URL }}
+        run: |
+          set -euo pipefail
+          CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ -z "$CARGO_VER" ]; then
+            echo "Could not read version from Cargo.toml" >&2
+            exit 1
+          fi
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v${CARGO_VER}"
+          fi
+
+          EXPECTED="v${CARGO_VER}"
+          if [ "$TAG" != "$EXPECTED" ]; then
+            echo "Tag '$TAG' does not match Cargo.toml version '$EXPECTED'" >&2
+            exit 1
+          fi
+
+          PRERELEASE="false"
+          if [ "$INPUT_PRERELEASE" = "true" ] || [[ "$TAG" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+
+          UPDATE_URL="${VAR_UPDATE_URL:-https://github.com/${{ github.repository }}/releases/latest/download/latest.json}"
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$CARGO_VER" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "update_url=$UPDATE_URL" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux AppImage
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --component rustfmt --component clippy
+
+      - name: Run checks and tests
+        run: |
+          cargo +${{ env.RUST_VERSION }} fmt --all -- --check
+          cargo +${{ env.RUST_VERSION }} clippy --locked --all-targets -- -D warnings
+          cargo +${{ env.RUST_VERSION }} test --locked --all-targets
+          cargo +${{ env.RUST_VERSION }} run --locked -- --selftest target/release-selftest
+
+      - name: Build release binary
+        env:
+          LIMI_UPDATE_URL: ${{ needs.prepare.outputs.update_url }}
+        run: cargo +${{ env.RUST_VERSION }} build --locked --release
+
+      - name: Package AppImage
+        run: bash packaging/linux/build-appimage.sh "${{ needs.prepare.outputs.version }}" target/release/limi dist
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/Limi-${{ needs.prepare.outputs.version }}-linux-x86_64.AppImage
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows Installer
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --component clippy
+
+      - name: Run checks and tests
+        run: |
+          cargo +${{ env.RUST_VERSION }} clippy --locked --all-targets -- -D warnings
+          cargo +${{ env.RUST_VERSION }} test --locked --all-targets
+          cargo +${{ env.RUST_VERSION }} run --locked -- --selftest target/release-selftest
+
+      - name: Build release binary
+        env:
+          LIMI_UPDATE_URL: ${{ needs.prepare.outputs.update_url }}
+        run: cargo +${{ env.RUST_VERSION }} build --locked --release
+
+      - name: Package NSIS installer and updater binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = "${{ needs.prepare.outputs.version }}"
+          $root = (Get-Location).Path
+          $dist = Join-Path $root "dist"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+
+          $bin = Join-Path $root "target\release\limi.exe"
+          Copy-Item $bin (Join-Path $dist "limi-$ver-windows-x86_64.exe")
+
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            $nsisDefault = "C:\Program Files (x86)\NSIS"
+            if (Test-Path (Join-Path $nsisDefault "makensis.exe")) {
+              $env:PATH = "$nsisDefault;$env:PATH"
+            } else {
+              choco install nsis -y
+              $env:PATH = "$nsisDefault;$env:PATH"
+            }
+          }
+
+          $outInstaller = Join-Path $dist "Limi-$ver-windows-x86_64-setup.exe"
+          & makensis "/DVERSION=$ver" "/DREPO_ROOT=$root" "/DBINARY=$bin" "/DOUTFILE=$outInstaller" packaging\windows\limi.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/Limi-${{ needs.prepare.outputs.version }}-windows-x86_64-setup.exe
+            dist/limi-${{ needs.prepare.outputs.version }}-windows-x86_64.exe
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS Universal Bundle
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust targets
+        run: |
+          rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --component clippy
+          rustup target add --toolchain ${{ env.RUST_VERSION }} aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Run checks and tests
+        run: |
+          cargo +${{ env.RUST_VERSION }} clippy --locked --all-targets -- -D warnings
+          cargo +${{ env.RUST_VERSION }} test --locked --all-targets
+          cargo +${{ env.RUST_VERSION }} run --locked -- --selftest target/release-selftest
+
+      - name: Build universal binaries
+        env:
+          LIMI_UPDATE_URL: ${{ needs.prepare.outputs.update_url }}
+        run: |
+          cargo +${{ env.RUST_VERSION }} build --locked --release --target aarch64-apple-darwin
+          cargo +${{ env.RUST_VERSION }} build --locked --release --target x86_64-apple-darwin
+
+      - name: Package DMG and app archive
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          bash packaging/macos/build-bundle.sh \
+            "${{ needs.prepare.outputs.version }}" \
+            target/aarch64-apple-darwin/release/limi \
+            target/x86_64-apple-darwin/release/limi \
+            dist
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist/Limi-${{ needs.prepare.outputs.version }}-macos-universal.dmg
+            dist/Limi-${{ needs.prepare.outputs.version }}-macos-universal.app.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build-linux, build-windows, build-macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate release notes and update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.prepare.outputs.tag }}"
+          VER="${{ needs.prepare.outputs.version }}"
+
+          if gh api "repos/${{ github.repository }}/releases/generate-notes" \
+              -f "tag_name=${TAG}" \
+              --jq '.body' > dist/release-notes.md 2>/dev/null; then
+            :
+          else
+            printf 'Release %s of Limi.\n' "$TAG" > dist/release-notes.md
+          fi
+
+          python3 packaging/generate-manifest.py \
+            --version "$VER" \
+            --repo "${{ github.repository }}" \
+            --tag "$TAG" \
+            --dist-dir dist \
+            --notes-file dist/release-notes.md
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.prepare.outputs.tag }}"
+          VER="${{ needs.prepare.outputs.version }}"
+          PRERELEASE="${{ needs.prepare.outputs.prerelease }}"
+
+          ASSETS=(
+            "dist/Limi-${VER}-windows-x86_64-setup.exe"
+            "dist/limi-${VER}-windows-x86_64.exe"
+            "dist/Limi-${VER}-linux-x86_64.AppImage"
+            "dist/Limi-${VER}-macos-universal.dmg"
+            "dist/Limi-${VER}-macos-universal.app.tar.gz"
+            "dist/latest.json"
+            "dist/SHA256SUMS.txt"
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            EDIT_FLAGS=(--title "Limi ${TAG}" --notes-file dist/release-notes.md)
+            if [ "$PRERELEASE" = "true" ]; then
+              EDIT_FLAGS+=(--prerelease)
+            else
+              EDIT_FLAGS+=(--prerelease=false)
+            fi
+            gh release edit "$TAG" "${EDIT_FLAGS[@]}"
+          else
+            CREATE_FLAGS=(--title "Limi ${TAG}" --notes-file dist/release-notes.md)
+            if [ "$PRERELEASE" = "true" ]; then
+              CREATE_FLAGS+=(--prerelease)
+            fi
+            gh release create "$TAG" "${ASSETS[@]}" "${CREATE_FLAGS[@]}"
+          fi

@@ -8,6 +8,16 @@
 
 Limi connects computers on the same local network. Move the pointer across arranged screens, sync clipboard content, send files, or play a remote computer's audio locally. Computers pair by confirming a six-digit code and communicate over encrypted peer-to-peer sessions.
 
+## Download and updates
+
+Pre-built packages are published on [GitHub Releases](https://github.com/H1gor1/Limi/releases) and served through the [Limi website repository](https://github.com/H1gor1/Limi-website):
+
+- **Windows**: `Limi-<version>-windows-x86_64-setup.exe` (per-user installer; no administrator prompt required)
+- **Linux**: `Limi-<version>-linux-x86_64.AppImage` (x86_64 portable bundle)
+- **macOS**: `Limi-<version>-macos-universal.dmg` (Apple Silicon and Intel universal `Limi.app`)
+
+Packaged builds check for updates automatically (configurable under **Settings** → **System** → **Updates**), verify SHA-256 checksums, stage the update in the background, and apply it when you click **Restart to update** or the next time you quit and reopen Limi. See [the release and website deployment guide](docs/RELEASES.md) for creating tagged releases and hosting the custom update endpoint on Cloudflare.
+
 ## Platform support
 
 | Feature | Linux | Windows | macOS |
@@ -82,3 +92,7 @@ Configuration is stored in the OS user configuration directory under `limi/confi
 ## Design
 
 [DESIGN.md](DESIGN.md) documents the brand, typography, and desktop UI conventions. The bundled Source Sans 3 font is distributed under the [SIL Open Font License](assets/SourceSans3-OFL.txt).
+
+## License
+
+Limi is available under the [MIT License](LICENSE). The bundled font keeps its own license, noted above.

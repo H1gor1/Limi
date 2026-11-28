@@ -1,4 +1,8 @@
 //! Share a mouse, keyboard, clipboard, and files across computers on a local network.
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
 
 mod audio;
 mod clip;
@@ -10,6 +14,7 @@ mod proto;
 mod selftest;
 mod tray;
 mod ui;
+mod updater;
 
 use std::sync::Arc;
 
@@ -123,8 +128,16 @@ fn main() -> eframe::Result<()> {
         viewport,
         ..Default::default()
     };
+    let is_screenshot = screenshot.is_some();
+    if !is_screenshot {
+        updater::prepare_on_startup();
+    }
+    let updater = Arc::new(updater::Updater::new());
+    let relaunch = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let detected_known = !detected.is_empty() || (s.screen_w > 0);
     let app_core = Arc::clone(&core);
+    let app_updater = Arc::clone(&updater);
+    let app_relaunch = Arc::clone(&relaunch);
     let result = eframe::run_native(
         "Limi",
         options,
@@ -134,12 +147,21 @@ fn main() -> eframe::Result<()> {
                 app_core,
                 screenshot,
                 detected_known,
+                app_updater,
+                app_relaunch,
             )))
         }),
     );
     core.shutdown();
     for worker in workers {
         let _ = worker.join();
+    }
+    if !is_screenshot {
+        if let Err(error) =
+            updater::apply_pending_on_exit(relaunch.load(std::sync::atomic::Ordering::Acquire))
+        {
+            eprintln!("[limi] Could not apply pending update: {error}");
+        }
     }
     result
 }

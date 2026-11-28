@@ -44,3 +44,72 @@ pub fn open_folder(path: &Path) -> std::io::Result<()> {
         .spawn()
         .map(|_| ())
 }
+
+fn validate_https_url(url: &str) -> std::io::Result<()> {
+    if !url.starts_with("https://")
+        || url.len() <= "https://".len()
+        || url["https://".len()..].starts_with('/')
+        || url.chars().any(|c| c.is_ascii_control() || c.is_whitespace())
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "URL must use HTTPS without whitespace or control characters.",
+        ));
+    }
+    Ok(())
+}
+
+/// Open an HTTPS URL in the system default browser.
+pub fn open_url(url: &str) -> std::io::Result<()> {
+    validate_https_url(url)?;
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn()
+            .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_https_url;
+
+    #[test]
+    fn accepts_valid_https_urls() {
+        assert!(validate_https_url("https://github.com/H1gor1/Limi/releases").is_ok());
+        assert!(validate_https_url("https://limi.example.com/download/linux").is_ok());
+    }
+
+    #[test]
+    fn rejects_non_https_or_whitespace_urls() {
+        for bad in [
+            "",
+            "http://example.com",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://",
+            "https:///path",
+            "https://example.com/a b",
+            "https://example.com/\n",
+            "https://example.com/\0",
+        ] {
+            let err = validate_https_url(bad).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{bad:?}");
+        }
+    }
+}

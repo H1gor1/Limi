@@ -1,7 +1,11 @@
-use super::{button, caption, card, feature, heading, settings, App, SOFT, SURFACE, WARNING};
+use super::{
+    button, caption, card, feature, format_bytes_progress, heading, semibold, settings, App, SOFT,
+    SURFACE, WARNING,
+};
 use crate::config::{PassMode, Settings};
 use crate::core::PeerView;
-use egui::Ui;
+use crate::updater::UpdateState;
+use egui::{RichText, Ui};
 use std::sync::atomic::Ordering;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -387,8 +391,115 @@ impl App {
                         }
                     });
                 });
+                ui.add_space(16.0);
+                card(SURFACE).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    heading(ui, "Updates");
+                    caption(
+                        ui,
+                        format!("Current version: {}", env!("CARGO_PKG_VERSION")),
+                    );
+                    let mut auto_check = settings.auto_check_updates;
+                    if ui
+                        .checkbox(&mut auto_check, "Check for updates automatically")
+                        .changed()
+                    {
+                        self.enqueue(move |core| {
+                            core.update_settings(|s| s.auto_check_updates = auto_check);
+                        });
+                    }
+                    ui.separator();
+                    match self.updater.state() {
+                        UpdateState::Idle => {
+                            if button(ui, "Check for updates", false).clicked() {
+                                self.updater.check_in_background(ui.ctx().clone());
+                            }
+                        }
+                        UpdateState::Checking => {
+                            ui.add_enabled_ui(false, |ui| {
+                                button(ui, "Checking for updates…", false)
+                            });
+                        }
+                        UpdateState::UpToDate => {
+                            caption(ui, "Limi is up to date.");
+                            if button(ui, "Check again", false).clicked() {
+                                self.updater.check_in_background(ui.ctx().clone());
+                            }
+                        }
+                        UpdateState::Available(release) => {
+                            ui.label(
+                                RichText::new(format!("Limi {} is available.", release.version))
+                                    .font(semibold(16.0)),
+                            );
+                            if !release.notes.trim().is_empty() {
+                                caption(ui, truncate_notes(&release.notes, 220));
+                            }
+                            ui.horizontal_wrapped(|ui| {
+                                if release.can_self_update
+                                    && button(ui, "Download update", true).clicked()
+                                {
+                                    self.updater.download_in_background(ui.ctx().clone());
+                                }
+                                if button(ui, "Open download page", !release.can_self_update)
+                                    .clicked()
+                                {
+                                    self.open_release_page(&release.release_url);
+                                }
+                            });
+                            if let Some(reason) = &release.unsupported_reason {
+                                caption(ui, reason);
+                            }
+                        }
+                        UpdateState::Downloading {
+                            version,
+                            downloaded,
+                            total,
+                        } => {
+                            let ratio = total
+                                .filter(|t| *t > 0)
+                                .map_or(0.0, |t| (downloaded as f32 / t as f32).clamp(0.0, 1.0));
+                            ui.label(format!("Downloading Limi {version}…"));
+                            ui.add(
+                                egui::ProgressBar::new(ratio)
+                                    .text(format_bytes_progress(downloaded, total)),
+                            );
+                        }
+                        UpdateState::Ready { version } => {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Limi {version} is downloaded and ready."
+                                ))
+                                .font(semibold(16.0)),
+                            );
+                            if button(ui, "Restart to update", true).clicked() {
+                                self.restart_to_update(ui.ctx());
+                            }
+                            caption(
+                                ui,
+                                "Closing and reopening Limi will also apply this update.",
+                            );
+                        }
+                        UpdateState::Failed(error) => {
+                            ui.colored_label(WARNING, error);
+                            if button(ui, "Try again", false).clicked() {
+                                self.updater.check_in_background(ui.ctx().clone());
+                            }
+                        }
+                    }
+                });
             }
         }
+    }
+}
+
+fn truncate_notes(notes: &str, max_chars: usize) -> String {
+    let clean = notes.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = clean.chars();
+    let head: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
     }
 }
 
