@@ -57,6 +57,7 @@ pub enum Msg {
         y: f32,
     },
     Leave,
+    /// Mouse button in the evdev BTN_* range.
     Button {
         button: u16,
         down: bool,
@@ -65,6 +66,7 @@ pub enum Msg {
         dx: i32,
         dy: i32,
     },
+    /// Physical key using the evdev key code on every platform.
     Key {
         code: u16,
         down: bool,
@@ -220,7 +222,6 @@ pub struct Writer {
     socket: TcpStream,
     commands: Sender<Packet>,
     bulk: Sender<Packet>,
-    #[cfg(target_os = "linux")]
     audio: Sender<Packet>,
 }
 
@@ -251,15 +252,11 @@ pub fn split(h: Handshaken) -> io::Result<(Writer, Reader)> {
     };
     let (commands, command_rx) = bounded(128);
     let (bulk, bulk_rx) = bounded(2);
-    #[cfg(target_os = "linux")]
     let (audio, audio_rx) = bounded(3);
-    #[cfg(not(target_os = "linux"))]
-    let audio_rx = crossbeam_channel::never();
     let writer = Writer {
         socket: h.stream.try_clone()?,
         commands,
         bulk,
-        #[cfg(target_os = "linux")]
         audio,
     };
     std::thread::Builder::new()
@@ -389,8 +386,10 @@ impl Writer {
         self.flush(&self.bulk, KIND_BULK_MSG, Self::message(msg)?)
     }
 
-    #[cfg(target_os = "linux")]
     pub fn send_audio(&self, data: &[u8]) -> io::Result<()> {
+        if data.len() != crate::audio::CHUNK_BYTES {
+            return Err(err("Invalid audio frame length"));
+        }
         self.audio
             .try_send(Packet {
                 kind: KIND_AUDIO,

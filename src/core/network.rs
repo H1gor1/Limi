@@ -422,7 +422,6 @@ impl Core {
 
     fn notify_peer_gone(&self, id: &str) {
         self.release_incoming(Some(id));
-        #[cfg(target_os = "linux")]
         if let Some(tx) = self.input_tx.lock().unwrap().as_ref() {
             let _ = tx.send(super::InputCmd::PeerGone(id.to_owned()));
         }

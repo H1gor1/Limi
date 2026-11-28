@@ -5,8 +5,10 @@
 //! layout, the backend grabs the physical mouse (EVIOCGRAB) and replays events through
 //! a virtual absolute pointer so it can track the position.
 
-use super::geometry::{entry, step};
-
+use super::{
+    geometry::{entry, step},
+    CORNER_PX, PUSH_PX, PUSH_WINDOW,
+};
 use crate::config::{Edge, Mon, PassMode, Settings};
 use crate::core::{Core, InputCmd, PeerView};
 use crate::proto::Msg;
@@ -47,11 +49,6 @@ const KEY_F12: u16 = 88;
 const KEY_A: u16 = 30;
 
 pub const ABS_MAX: i32 = 65535;
-/// Required overshoot when switching by pushing against the edge.
-pub const PUSH_PX: f64 = 80.0;
-pub const PUSH_WINDOW: Duration = Duration::from_millis(400);
-/// Corner zone where screen switching is blocked when corner protection is enabled.
-pub const CORNER_PX: f64 = 12.0;
 pub const VIRTUAL_NAME: &str = "Limi virtual";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -351,7 +348,7 @@ fn start(core: Arc<Core>) -> Vec<std::thread::JoinHandle<()>> {
     let (otx, orx) = crossbeam_channel::bounded::<(String, Msg)>(128);
     let sender = {
         let core = core.clone();
-        std::thread::spawn(move || sender_loop(core, orx))
+        std::thread::spawn(move || super::sender_loop(core, orx))
     };
     let capture = std::thread::spawn(move || {
         let (ok, msg) = permission_report();
@@ -395,24 +392,6 @@ fn start(core: Arc<Core>) -> Vec<std::thread::JoinHandle<()>> {
         eng.run(rx);
     });
     vec![capture, injector, sender]
-}
-
-/// Forward mouse and keyboard events. Absolute pointer positions allow pending moves
-/// to be coalesced into the latest move.
-fn sender_loop(core: Arc<Core>, rx: Receiver<(String, Msg)>) {
-    while let Ok(first) = rx.recv() {
-        let mut batch = vec![first];
-        while let Ok(m) = rx.try_recv() {
-            batch.push(m);
-        }
-        for i in 0..batch.len() {
-            let skip = matches!(batch[i].1, Msg::Move { .. })
-                && matches!(batch.get(i + 1), Some((id2, Msg::Move { .. })) if *id2 == batch[i].0);
-            if !skip {
-                core.send(&batch[i].0, &batch[i].1);
-            }
-        }
-    }
 }
 
 /// Replay input from the computer that currently controls this one.

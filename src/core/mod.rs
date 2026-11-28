@@ -77,7 +77,6 @@ pub struct PeerView {
 
 /// Commands for the local input backend.
 pub enum InputCmd {
-    #[cfg(target_os = "linux")]
     PeerGone(String),
     TakeBack,
     Stop,
@@ -93,7 +92,6 @@ pub enum ClipCmd {
 enum InputFocus {
     #[default]
     Local,
-    #[cfg(target_os = "linux")]
     Sending(String),
     Receiving(String),
 }
@@ -255,7 +253,6 @@ impl Core {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub fn close_session(&self, id: &str) {
         if let Some(session) = self.sessions.lock().unwrap().get(id) {
             session.writer.shutdown();
@@ -294,7 +291,6 @@ impl Core {
             .unwrap_or_else(|| "the other computer".into())
     }
 
-    #[cfg(target_os = "linux")]
     pub fn screen_of(&self, id: &str) -> Option<(u32, u32)> {
         self.screens.lock().unwrap().get(id).copied()
     }
@@ -404,7 +400,6 @@ impl Core {
             .collect()
     }
 
-    #[cfg(target_os = "linux")]
     pub fn send_audio(&self, id: &str, chunk: &[u8]) -> bool {
         let s = self.sessions.lock().unwrap().get(id).cloned();
         match s {
@@ -444,7 +439,6 @@ impl Core {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub fn monitors_of(&self, id: &str) -> Vec<Mon> {
         let m = self
             .monitors

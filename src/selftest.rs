@@ -122,6 +122,19 @@ pub fn run(dir: std::path::PathBuf) -> i32 {
     b.update_settings(|s| s.paused = false);
     println!("Simulated input checks keyboard focus and releases control on pause.");
 
+    a.send(&bid, &Msg::Enter { x: 0.5, y: 0.5 });
+    ok &= matches!(
+        injected.recv_timeout(Duration::from_secs(2)),
+        Ok(Msg::Enter { .. })
+    );
+    for code in 30..47 {
+        ok &= a.send(&bid, &Msg::Key { code, down: true });
+    }
+    ok &= wait("A full input queue still releases control", 3, || {
+        b.input_focus().is_none()
+    });
+    ok &= matches!(injected.try_iter().last(), Some(Msg::Leave));
+
     a.set_placement(
         &bid,
         Placement {
@@ -202,6 +215,16 @@ pub fn run(dir: std::path::PathBuf) -> i32 {
         ok &= wait("Beta sees alpha's audio request", 5, || {
             b.audio_targets().contains(&aid)
         });
+        let (samples, received) = crossbeam_channel::bounded(1);
+        *a.audio_tx.lock().unwrap() = Some(samples);
+        let frame = vec![0x3a; crate::audio::CHUNK_BYTES];
+        ok &= b.send_audio(&aid, &frame);
+        ok &= matches!(
+            received.recv_timeout(Duration::from_secs(2)),
+            Ok(data) if data == frame
+        );
+        *a.audio_tx.lock().unwrap() = None;
+        *a.audio_from.lock().unwrap() = None;
         if std::env::var("LIMI_SELFTEST_AUDIO").is_ok() {
             audio_workers.extend(crate::audio::start(a.clone()));
             audio_workers.extend(crate::audio::start(b.clone()));
@@ -216,7 +239,7 @@ pub fn run(dir: std::path::PathBuf) -> i32 {
             );
         }
     } else {
-        println!("Skipping audio checks because audio sharing is only available on Linux.");
+        println!("Skipping audio checks because audio sharing is unavailable.");
     }
     println!(
         "Alpha log: {:?}",

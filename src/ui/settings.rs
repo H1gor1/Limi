@@ -80,6 +80,7 @@ impl Draft {
                     let status = core.input_status.lock().unwrap().clone();
                     ui.label(status);
                     if !core.input_ok.load(std::sync::atomic::Ordering::Relaxed) {
+                        #[cfg(target_os = "linux")]
                         caption(
                             ui,
                             "This gives your local session access to Linux input devices.",

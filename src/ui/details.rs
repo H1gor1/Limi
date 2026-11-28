@@ -166,7 +166,7 @@ impl App {
                     );
                     ui.separator();
                     if audio && !crate::audio::supported() {
-                        caption(ui, "Audio sharing is available on Linux.");
+                        caption(ui, "Audio sharing is unavailable on this system.");
                         return;
                     }
                     let on = if audio {
@@ -283,7 +283,12 @@ impl App {
                             ));
                         }
                     }
-                    caption(ui, "Press Ctrl + Alt + F12 to regain local control.");
+                    let shortcut = if cfg!(target_os = "macos") {
+                        "Press Control + Option + F12 to regain local control."
+                    } else {
+                        "Press Ctrl + Alt + F12 to regain local control."
+                    };
+                    caption(ui, shortcut);
                 });
             }
             Page::Files => {
