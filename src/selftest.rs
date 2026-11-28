@@ -194,25 +194,29 @@ pub fn run(dir: std::path::PathBuf) -> i32 {
         std::fs::read(folder.join("sub").join("note.txt")).is_ok_and(|d| d == b"hello from alpha")
             && std::fs::read(folder.join("cover.bin")).is_ok_and(|d| d == data[..5000])
     });
-    // Mute playback on alpha to avoid echo on the host running this test.
-    a.update_settings(|s| s.audio_volume = 0.0);
-    a.set_audio_listen(true);
-    ok &= wait("Beta sees alpha's audio request", 5, || {
-        b.audio_targets().contains(&aid)
-    });
     let mut audio_workers = Vec::new();
-    if std::env::var("LIMI_SELFTEST_AUDIO").is_ok() {
-        audio_workers.extend(crate::audio::start(a.clone()));
-        audio_workers.extend(crate::audio::start(b.clone()));
-        ok &= wait("Alpha is receiving beta's audio", 10, || {
-            a.audio_from.lock().unwrap().is_some()
+    if crate::audio::supported() {
+        // Mute playback on alpha to avoid echo on the host running this test.
+        a.update_settings(|s| s.audio_volume = 0.0);
+        a.set_audio_listen(true);
+        ok &= wait("Beta sees alpha's audio request", 5, || {
+            b.audio_targets().contains(&aid)
         });
-        b.set_audio_listen(true);
-        ok &= wait(
-            "Enabling playback on beta disables playback on alpha",
-            5,
-            || !a.settings().audio_listen,
-        );
+        if std::env::var("LIMI_SELFTEST_AUDIO").is_ok() {
+            audio_workers.extend(crate::audio::start(a.clone()));
+            audio_workers.extend(crate::audio::start(b.clone()));
+            ok &= wait("Alpha is receiving beta's audio", 10, || {
+                a.audio_from.lock().unwrap().is_some()
+            });
+            b.set_audio_listen(true);
+            ok &= wait(
+                "Enabling playback on beta disables playback on alpha",
+                5,
+                || !a.settings().audio_listen,
+            );
+        }
+    } else {
+        println!("Skipping audio checks because audio sharing is only available on Linux.");
     }
     println!(
         "Alpha log: {:?}",

@@ -59,7 +59,7 @@ cargo test --locked --all-targets
 cargo run --locked -- --selftest target/local-selftest
 ```
 
-The headless self-test starts two cores over loopback and checks encrypted pairing, simulated input focus, screen layout, and clipboard and file transfers. It writes its artifacts into a unique subdirectory of the supplied path. On Linux, set `LIMI_SELFTEST_AUDIO=1` to exercise capture and playback using the host's audio server.
+The headless self-test starts two cores over loopback and checks encrypted pairing, simulated input focus, screen layout, and clipboard and file transfers. It writes its artifacts into a unique subdirectory of the supplied path. On Linux, it also checks audio requests between peers. Set `LIMI_SELFTEST_AUDIO=1` on Linux to exercise capture and playback using the host's audio server.
 
 Configuration is stored in the OS user configuration directory under `limi/config.json`. Set `LIMI_HOME` to a separate directory for an isolated development identity. The configuration includes a private device key. See the [contribution guide](CONTRIBUTING.md) for validation and reporting, and [AGENTS.md](AGENTS.md) for the source map and implementation constraints.
 
